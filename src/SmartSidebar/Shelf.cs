@@ -10,7 +10,8 @@ sealed class Shelf : IDisposable
     const int MostRecent = 4;
     readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
     readonly DispatcherTimer soon = new() { Interval = TimeSpan.FromMilliseconds(400) }; // one file arriving makes several events
-    readonly Dictionary<string, FileSystemWatcher?> watchers = new(StringComparer.OrdinalIgnoreCase); // null = can't be watched, tried again when the sidebar opens
+    readonly Dictionary<string, FileSystemWatcher?> watchers = new(StringComparer.OrdinalIgnoreCase); // of the folders that are there. null = can't be watched, tried again when the sidebar opens
+    readonly HashSet<string> checking = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<(string, DateTime), ImageSource?> pictures = [];
     string[] wanted = [], kept = [];
     string? newest;
@@ -22,7 +23,7 @@ sealed class Shelf : IDisposable
     /// <summary>A new file is in one of the folders, finished.</summary>
     public event Action? Landed;
 
-    public Shelf() => soon.Tick += (_, _) => { soon.Stop(); Update(); };
+    public Shelf() => soon.Tick += (_, _) => { soon.Stop(); LookAgain(); };
 
     public void Use(Settings s)
     {
@@ -31,14 +32,22 @@ sealed class Shelf : IDisposable
         kept = s.Shelf ?? [];
         string?[] all = [s.Downloads ? Files.Downloads : null, s.Screenshots ? Files.Screenshots : null, .. s.Folders ?? []];
         wanted = [.. all.OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)];
+        foreach (string old in watchers.Keys.Except(wanted).ToList()) Drop(old);
         Refresh();
     }
 
-    void Watch(string[] there)
+    // Each folder by itself, because one that's on a server that's off takes long to answer.
+    async void Check(string folder)
     {
-        foreach (string gone in watchers.Keys.Except(there).ToList()) { watchers[gone]?.Dispose(); watchers.Remove(gone); }
-        foreach (string folder in there) if (!watchers.ContainsKey(folder)) watchers[folder] = Watcher(folder);
+        if (!checking.Add(folder)) return;
+        bool there = await Task.Run(() => Directory.Exists(folder)) && wanted.Contains(folder);
+        checking.Remove(folder);
+        if (there == watchers.ContainsKey(folder)) return;
+        if (there) { watchers[folder] = Watcher(folder); started = false; } else Drop(folder);
+        Update();
     }
+
+    void Drop(string folder) { watchers[folder]?.Dispose(); watchers.Remove(folder); }
 
     FileSystemWatcher? Watcher(string folder)
     {
@@ -60,12 +69,14 @@ sealed class Shelf : IDisposable
 
     void Later(object sender, EventArgs? e) => dispatcher.BeginInvoke(() => { soon.Stop(); soon.Start(); });
 
-    /// <summary>Looks at everything again, also at folders that weren't there or couldn't be watched.</summary>
+    /// <summary>Looks at everything again, also at folders that couldn't be watched.</summary>
     public void Refresh()
     {
-        foreach (string failed in watchers.Where(w => w.Value == null).Select(w => w.Key).ToList()) watchers.Remove(failed);
-        Update();
+        foreach (string failed in watchers.Where(w => w.Value == null).Select(w => w.Key).ToList()) Drop(failed);
+        LookAgain();
     }
+
+    void LookAgain() { foreach (string folder in wanted) Check(folder); Update(); }
 
     async void Update()
     {
@@ -74,13 +85,8 @@ sealed class Shelf : IDisposable
         do
         {
             again = false;
-            var (want, keep) = (wanted, kept);
-            var (now, recent, there) = await Task.Run(() =>
-            {
-                string[] now = [.. want.Where(Directory.Exists)]; // a USB stick or network folder can come later
-                return (now, Recent.Newest(now, MostRecent), keep.Where(p => File.Exists(p) || Directory.Exists(p)).ToArray());
-            });
-            Watch(now);
+            string[] from = [.. watchers.Keys], keep = kept;
+            var (recent, there) = await Task.Run(() => (Recent.Newest(from, MostRecent), keep.Where(p => File.Exists(p) || Directory.Exists(p)).ToArray()));
             string[] show = there.Length > 0 ? there[..Math.Min(ShelfPanel.Most, there.Length)] : [.. recent];
             var files = await Task.Run(() => show.Select(Look).ToList());
             if (again) continue;

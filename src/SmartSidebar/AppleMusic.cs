@@ -42,7 +42,8 @@ sealed class AppleMusic
 
     void FindSession()
     {
-        var now = manager!.GetSessions().FirstOrDefault(s => s.SourceAppUserModelId.Contains("AppleMusic", StringComparison.OrdinalIgnoreCase));
+        if (Ask(manager!.GetSessions) is not { } all) return;
+        var now = all.FirstOrDefault(s => s.SourceAppUserModelId.Contains("AppleMusic", StringComparison.OrdinalIgnoreCase));
         if (now == null)
         {
             if (session == null) return;
@@ -63,8 +64,8 @@ sealed class AppleMusic
 
     void ReadPlayback()
     {
-        if (session == null) return;
-        bool playing = session.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+        if (session == null || Ask(session.GetPlaybackInfo) is not { } info) return;
+        bool playing = info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
         if (playing == player.Playing) return;
         player.Playing = playing;
         Changed?.Invoke();
@@ -80,9 +81,9 @@ sealed class AppleMusic
         try { about = await from.TryGetMediaPropertiesAsync(); }
         catch (COMException) { return; } // Apple Music closed or went on to the next track in the middle of this, and says so with another event
         try { if (about.Thumbnail != null) cover = await ReadCover(about.Thumbnail); }
-        catch (COMException) { } // the song matters more than its cover
+        catch (Exception e) when (e is COMException or IOException) { } // the song matters more than its cover
         if (mine != reading || from != session) return;
-        var time = from.GetTimelineProperties();
+        if (Ask(from.GetTimelineProperties) is not { } time) return;
         var (artist, _) = Split(about.Artist);
         var track = about.Title.Length == 0 ? null : new Track(about.Title, artist, time.EndTime.TotalSeconds, cover?.Item1, cover?.Accent ?? Cover.Accent([]));
         player.Change(track, time.Position.TotalSeconds, Age(time));
@@ -103,7 +104,7 @@ sealed class AppleMusic
     /// <summary>Catches up with seeking done in Apple Music itself. Only needed while the music bubble can be seen.</summary>
     public void ReadPosition()
     {
-        if (session?.GetTimelineProperties() is not { } time) return;
+        if (session == null || Ask(session.GetTimelineProperties) is not { } time) return;
         player.Report(time.Position.TotalSeconds, Age(time));
         // after skipping while paused it doesn't tell the length until it plays
         if (player.Track is { } t && time.EndTime.TotalSeconds is > 0 and var length && length != t.Length) { player.Track = t with { Length = length }; Changed?.Invoke(); }
@@ -118,6 +119,13 @@ sealed class AppleMusic
     }
 
     public void Skip(int way) { if (session is { } s) _ = Did(way > 0 ? s.TrySkipNextAsync : s.TrySkipPreviousAsync); }
+
+    /// <returns>Null when it's closing or hangs.</returns>
+    static T? Ask<T>(Func<T> question) where T : class
+    {
+        try { return question(); }
+        catch (COMException) { return null; }
+    }
 
     static async Task<bool> Did(Func<Windows.Foundation.IAsyncOperation<bool>> command)
     {

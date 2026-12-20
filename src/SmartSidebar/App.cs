@@ -61,7 +61,7 @@ sealed class App : Application
             shelf.Refresh();
         };
 
-        bar.View.Claude.Open += () => { var to = waiting.Newest; Seen(); if (to != 0) Native.GoTo(to); };
+        bar.View.Claude.Open += () => { var to = waiting.Newest?.Window ?? 0; Seen(); if (to != 0) Native.GoTo(to); };
         bar.FrontChanged += front => { if (waiting.In(front)) Seen(); };
         attention.Tick += (_, _) => Attend();
         comeback.Tick += (_, _) => LookForApps();
@@ -188,30 +188,38 @@ sealed class App : Application
     async void Hear(ClaudeEvent e)
     {
         nint window = await Task.Run(() => ClaudeWindow.Of(e.Process, e.Folder));
-        waiting.Add(window, e.Process);
+        waiting.Add(window, e);
         ShowLimits();
-        bar.Tell(e.Done ? Alert.Done : Alert.Ask, e.Text);
+        Tell(e);
         Attend();
     }
+
+    void Tell(ClaudeEvent e) => bar.Tell(e.Done ? Alert.Done : Alert.Ask, e.Text);
 
     // With its window already in front, Claude's alert stays until the user does something there.
     void Attend()
     {
-        if (waiting.Forget()) { Seen(); return; }
+        var newest = waiting.Newest;
+        if (waiting.Forget() && waiting.Newest != newest)
+        {
+            if (waiting.Newest is not { } left) { Seen(); return; }
+            Tell(left.Event);
+        }
         nint window = Native.GetForegroundWindow();
         Native.GetCursorPos(out var mouse);
-        bool noticed = waiting.Noticed(window, Native.LastInput(), (mouse.X, mouse.Y), Native.ButtonPressed());
-        if (noticed && !bar.IsMouseOver) { Seen(); return; } // what's done on the sidebar isn't done there
+        bool noticed = waiting.Noticed(window, Native.WindowUnder(mouse), Native.LastInput(), (mouse.X, mouse.Y), Native.AnyPressed());
+        if (noticed && !bar.IsMouseOver) { Seen(went: false); return; } // what's done on the sidebar isn't done there
         attention.Interval = TimeSpan.FromSeconds(waiting.In(window) ? 0.2 : 3);
         attention.Start();
     }
 
     // Going to a Claude window clears everything Claude had to say.
-    void Seen()
+    /// <param name="went">False when that window was in front all along, so a limit warning can be news.</param>
+    void Seen(bool went = true)
     {
         attention.Stop();
         waiting.Clear();
-        bar.ClearClaude();
+        bar.ClearClaude(went);
         ShowLimits();
     }
 

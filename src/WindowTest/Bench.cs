@@ -116,7 +116,7 @@ static class Bench
         [
             ("Claude finishes", () => bar.Tell(Alert.Done, "Finished in Isotone")),
             ("Claude asks permission", () => bar.Tell(Alert.Ask, "Wants to run a command")),
-            ("You go to Claude", bar.ClearClaude),
+            ("You go to Claude", () => bar.ClearClaude()),
             ("Claude hits 94%", () => { Claude(62, 41); Claude(94, 47); }),
             ("Claude runs out", () => { Claude(62, 41); Claude(100, 48); }),
             ("Claude limit resets", () => Claude(0, 48)),

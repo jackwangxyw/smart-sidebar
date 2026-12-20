@@ -51,7 +51,7 @@ static partial class ClaudeWindow
     {
         for (string? f = Path.TrimEndingDirectorySeparator(folder); !string.IsNullOrEmpty(f); f = Path.GetDirectoryName(f))
             foreach (var (window, title) in windows)
-                if (Path.GetFileName(f) is { Length: > 0 } name && title.Split(" - ").Any(part => VSCodeExtra().Replace(part, "").Equals(name, StringComparison.OrdinalIgnoreCase))) return window;
+                if (Path.GetFileName(f) is { Length: > 0 } name && title.Split(" - ").Any(part => part.Equals(name, StringComparison.OrdinalIgnoreCase) || VSCodeExtra().Replace(part, "").Equals(name, StringComparison.OrdinalIgnoreCase))) return window;
         return windows.Count > 0 ? windows[0].Window : 0;
     }
 
@@ -59,7 +59,7 @@ static partial class ClaudeWindow
     public static bool IsClaudeTab(string title)
     {
         var parts = title.Split([" - ", " \u2014 "], StringSplitOptions.None);
-        if (parts.Length > 2 && parts[^1].Replace("\u200b", "") == "Microsoft Edge") return EdgeOtherTabs().Replace(parts[^3], "") == "Claude"; // it has the profile's name in between
+        if (parts[^1].Replace("\u200b", "") == "Microsoft Edge") return parts.SkipLast(1).TakeLast(2).Any(p => EdgeOtherTabs().Replace(p, "") == "Claude"); // it can have the profile's name in between
         return parts[^1] == "Claude" || parts.Length > 1 && parts[^2] == "Claude";
     }
 }

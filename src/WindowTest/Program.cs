@@ -41,7 +41,7 @@ static class Program
         Exception? error = null;
         new Thread(() =>
         {
-            try { Thread.Sleep(700); test(); Win.MoveTo(mouse.X, mouse.Y); }
+            try { Thread.Sleep(700); Activate(); test(); Win.MoveTo(mouse.X, mouse.Y); }
             catch (Exception e) { error = e; }
             finally { Win.Release(); } // never leave the button held down
             app.Dispatcher.Invoke(() => { if (Win.GetForegroundWindow() == backdrop.Handle) Win.SetForegroundWindow(front); app.Shutdown(); });
@@ -49,6 +49,16 @@ static class Program
         app.Run();
         if (error != null) Console.WriteLine("STOPPED: " + error);
         return error != null ? 2 : failures > 0 ? 1 : 0;
+    }
+
+    // Windows doesn't always let a program put itself in front. A click does.
+    static void Activate()
+    {
+        if (Win.GetForegroundWindow() == backdrop.Handle) return;
+        Move(900, MidV); Thread.Sleep(200);
+        if (Win.WindowAt(screen.Right - 1 - (int)(900 * screen.Scale), screen.Top + (int)(MidV * screen.Scale)) != backdrop.Handle) throw new InvalidOperationException("Something covers the test window");
+        Win.Click(); Thread.Sleep(500);
+        if (Win.GetForegroundWindow() != backdrop.Handle) throw new InvalidOperationException("The test window doesn't come to the front");
     }
 
     static Motion NewModel() => new(Bubbles, (screen.Bottom - screen.Top) / screen.Scale, 0.5);
@@ -510,7 +520,7 @@ static class Program
         Check(File.Exists(file), "and still where it was");
         backdrop.Dispatcher.Invoke(() => backdrop.DragFiles = []);
         Away(); Move(1, MidV); Thread.Sleep(150); double shelf = ItemV(3) + 43; Move(34, shelf); Thread.Sleep(1200); Picture("use-shelf");
-        Move(68 + 296 - 45, shelf); Thread.Sleep(300); Win.Press(); Thread.Sleep(100); Glide(900, MidV, 0.6); Thread.Sleep(200); Win.Release(); Thread.Sleep(1200);
+        Move(68 + 174 - 45, shelf); Thread.Sleep(300); Win.Press(); Thread.Sleep(100); Glide(900, MidV, 0.6); Thread.Sleep(200); Win.Release(); Thread.Sleep(1200);
         Check(backdrop.Dispatcher.Invoke(() => backdrop.Received.ToArray()) is [var got] && got == file, "dragged it out into another window");
         Check(Saved.Shelf is not { Length: > 0 }, "and it left the shelf");
         Check(File.Exists(file), "and still where it was");
@@ -732,7 +742,10 @@ static class Program
         // with its window already in front it stays until something is done there, moving the mouse isn't enough
         Win.SetForegroundWindow(code); Thread.Sleep(1200); Hook("Stop", project, claude); Thread.Sleep(1500); Picture("finish-front");
         Glide(700, MidV + 100, 1); Thread.Sleep(3000); Glide(900, MidV, 1); Thread.Sleep(500); Picture("finish-front-moved");
-        Win.Scroll(-1); Thread.Sleep(900); Picture("finish-front-scrolled");
+        Win.Scroll(-1); Thread.Sleep(900); Picture("finish-front-scrolled-elsewhere");
+        var place = Native.AllScreens().Select(s => new Native.Point { X = (s.Left + s.Right) / 2, Y = (s.Top + s.Bottom) / 2 }).First(m => Native.WindowUnder(m) == code);
+        Win.MoveTo(place.X, place.Y); Thread.Sleep(500); Win.Scroll(-1); Thread.Sleep(900); Picture("finish-front-scrolled");
+        Move(900, MidV); Hook("Stop", project, claude); Thread.Sleep(4000); Picture("finish-front-again"); Win.Chord(0x10); Thread.Sleep(900); Picture("finish-front-typed"); // Shift by itself does nothing in there
         Hook("Stop", project, claude); Thread.Sleep(1500); OpenAt(1); Move(34, Row(1)); Thread.Sleep(900); Picture("finish-front-hovered"); Away(); Picture("finish-front-left");
         Win.SwitchTo(desktop); Win.SetForegroundWindow(backdrop.Handle); Thread.Sleep(500);
 

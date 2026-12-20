@@ -306,6 +306,46 @@ public class MotionTests
     }
 
     [Fact]
+    public void A_missed_timer_stays_quiet_when_the_screen_changes_under_a_fullscreen_app()
+    {
+        var m = Start();
+        m.RingSeconds = 0; m.Hidden = true; Run(m, 1, null);
+        m.Ring(); Run(m, 20, null);
+        int chimes = 0; m.Chime += () => chimes++;
+        m.Enter(1080, 0.5); m.Hidden = true; // what the window does then
+        Run(m, 20, null);
+        Assert.Equal((0, Alert.None), (chimes, m.Showing));
+        m.Enter(1440, 0.5); Run(m, 1, null);
+        Assert.Equal(Alert.Timer, m.Showing);
+    }
+
+    [Fact]
+    public void A_bubble_that_shrinks_away_from_under_the_mouse_stays_open()
+    {
+        var m = Start();
+        m.Resize(4, new(296, 290));
+        Run(m, 1, new(1, 720)); Run(m, 1, new(30, m.Items[4].Y.X)); Run(m, 0.2, new(90, m.Items[4].Y.X));
+        var clear = new MousePoint(90, m.BubbleTop.X + 20);
+        Run(m, 1, clear);
+        Assert.Equal(4, m.Active);
+        m.Resize(4, new(296, 126));
+        Run(m, 3, clear);
+        Assert.True(m.BubbleTop.X > clear.V + 6); // it's outside now
+        Assert.Equal(4, m.Active);
+        Run(m, 1, new(90, m.BubbleTop.X + 20)); // goes into it
+        Run(m, 1, clear);
+        Assert.False(m.Open); // and out again
+    }
+
+    [Fact]
+    public void Looking_at_Claude_keeps_the_limit_warning()
+    {
+        var m = Start();
+        m.Raise(Alert.High); m.ClearMessage(); Assert.Equal(Alert.High, m.Showing);
+        m.Raise(Alert.Ask); m.ClearMessage(); Assert.Equal(Alert.None, m.Showing);
+    }
+
+    [Fact]
     public void The_mouse_stops_the_timer_in_the_settings()
     {
         var m = Start();

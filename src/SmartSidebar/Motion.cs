@@ -110,6 +110,7 @@ public sealed class Motion
     /// <summary>Shows a Claude alert on the bar. With the sidebar open there's nothing to alert about. A ringing timer goes first.</summary>
     public void Raise(Alert alert) { if (!Open) (claude, claudeTime) = (alert, double.NaN); }
     public void ClearClaude() => claude = Alert.None;
+    public void ClearMessage() { if (claude is Alert.Done or Alert.Ask) claude = Alert.None; }
     public void ClearUsage() { if (claude is Alert.High or Alert.Out) claude = Alert.None; }
 
     public void Ring()
@@ -126,6 +127,16 @@ public sealed class Motion
     /// <summary>A download landed: a bump runs down the bar.</summary>
     public void Gulp() { if (!Open && Items[ShelfItem].Available) gulp = 0; }
 
+    /// <summary>An item's bubble gets another size, because what's in it changed.</summary>
+    public void Resize(int item, ItemSize size)
+    {
+        var old = Items[item].Bubble;
+        if (size == old) return;
+        if (Open && Active == item && size.H < old.H) grace = (BubbleW.X, BubbleTop.X, BubbleBottom.X);
+        Items[item].Bubble = size;
+        Place();
+    }
+
     /// <summary>Slides out of the screen and stays out, for fullscreen apps and for changing sides or monitors.</summary>
     public bool Hidden
     {
@@ -134,7 +145,6 @@ public sealed class Motion
         {
             hidden = value;
             if (hidden) { Open = false; Hover = null; enterTime = leaveTime = null; }
-            else if (missed) Ring();
             Place();
         }
     }
@@ -145,7 +155,7 @@ public sealed class Motion
     /// <summary>Slides in, possibly on another screen.</summary>
     public void Enter(double height, double up)
     {
-        Hidden = false;
+        hidden = false;
         Fit(height, up);
         foreach (var s in new[] { Top, Bottom, BubbleTop, BubbleBottom }) s.Snap(s.Target);
         StripW.Snap(0); BubbleW.Snap(0);
@@ -254,6 +264,7 @@ public sealed class Motion
 
     void Sense()
     {
+        if (missed && !hidden) Ring();
         // while it's hidden nobody can hover, so then it goes quiet after a while and starts over when it's back
         double most = RingSeconds > 0 ? RingSeconds : hidden ? QuietAfter : double.PositiveInfinity;
         if (ringTime is { } since && now - since > most && ballX < 0.5) { missed = RingSeconds <= 0; StopRinging(); }
@@ -277,7 +288,7 @@ public sealed class Motion
         bool inStrip = InStrip(6), inBubble = Active != null && InBubble(6);
         bool inGear = Mouse is { } g && g.U <= Strip + 4 && g.V > Bottom.X - 10 && g.V < GearY + 30;
         // the bubble shrank away from under the mouse: where it used to be still counts until the mouse leaves or catches up
-        if (grace is { } was && (inStrip || inBubble && !big && Grow.X < 0.05 || !Within(was.W, was.A, was.B, 6))) grace = null;
+        if (grace is { } was && (inStrip || inBubble && !big && Grow.X < 0.05 && Math.Abs(BubbleTop.X - BubbleTop.Target) < 1 && Math.Abs(BubbleBottom.X - BubbleBottom.Target) < 1 || !Within(was.W, was.A, was.B, 6))) grace = null;
         if (inStrip || inBubble || inGear || Hold || grace != null) leaveTime = null;
         else
         {

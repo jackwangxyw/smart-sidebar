@@ -126,11 +126,12 @@ public sealed class ClaudeTests
         Assert.Equal(2, Pick(@"C:\code\Isotone", more));
         Assert.Equal(3, Pick("/home/me/robot", more));
         Assert.Equal(1, Pick(@"C:\code\SSH", more));
+        Assert.Equal(2, Pick(@"C:\code\Robot [2026]", "x - A - Visual Studio Code", "Robot [2026] - Visual Studio Code")); // it's really called that
     }
 
     [Theory]
     [InlineData("Claude - Google Chrome", true), InlineData("Fixing a hinge - Claude - Google Chrome", true), InlineData("New chat - Claude \u2014 Mozilla Firefox", true), InlineData("Claude", true)]
-    [InlineData("Claude - Personal - Microsoft\u200b Edge", true), InlineData("Fixing a hinge - Claude and 3 more pages - Profile 1 - Microsoft\u200b Edge", true), InlineData("Claude and 1 more page - Personal - Microsoft Edge", true), InlineData("Claude - [InPrivate] - Microsoft\u200b Edge", true)]
+    [InlineData("Claude - Personal - Microsoft\u200b Edge", true), InlineData("Fixing a hinge - Claude and 3 more pages - Profile 1 - Microsoft\u200b Edge", true), InlineData("Claude and 1 more page - Personal - Microsoft Edge", true), InlineData("Claude - [InPrivate] - Microsoft\u200b Edge", true), InlineData("Claude - Microsoft\u200b Edge", true), InlineData("Fixing a hinge - Claude - Microsoft\u200b Edge", true), InlineData("Claude and 2 more pages - Microsoft\u200b Edge", true)]
     [InlineData("Claude - Google Docs - Google Chrome", false), InlineData("Claude and 3 more pages of notes - Personal - Microsoft\u200b Edge", false), InlineData("Claude - Google Docs - Personal - Microsoft\u200b Edge", false)]
     [InlineData("Claude Monet - Wikipedia - Google Chrome", false), InlineData("Who is Claude? - Google Search - Google Chrome", false), InlineData("", false)]
     public void Claude_in_a_browser_tab(string title, bool claude) => Assert.Equal(claude, ClaudeWindow.IsClaudeTab(title));

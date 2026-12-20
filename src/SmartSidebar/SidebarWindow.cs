@@ -146,10 +146,11 @@ sealed class SidebarWindow : Window
     public void ClearUsageAlert() { motion.ClearUsage(); Wake(); }
 
     /// <summary>The user is looking at Claude, so it has nothing left to tell.</summary>
-    public void ClearClaude()
+    /// <param name="warnings">Also the ones about limits.</param>
+    public void ClearClaude(bool warnings = true)
     {
         View.Claude.Message(null, default);
-        motion.ClearClaude();
+        if (warnings) motion.ClearClaude(); else motion.ClearMessage();
         Arrange();
     }
 
@@ -359,7 +360,7 @@ sealed class SidebarWindow : Window
         double seconds = lastFrame == 0 ? 0 : Math.Min(0.05, Stopwatch.GetElapsedTime(lastFrame, now).TotalSeconds);
         lastFrame = now;
 
-        for (int i = 0; i < motion.Items.Length; i++) motion.Items[i].Bubble = View.Panels[i].Box;
+        for (int i = 0; i < motion.Items.Length; i++) motion.Resize(i, View.Panels[i].Box);
         motion.Mouse = ReadMouse();
         motion.Frame(seconds);
         if (moving && motion.OffScreen) Arrive(Screens.Pick(Native.AllScreens(), settings.Monitor) ?? screen);

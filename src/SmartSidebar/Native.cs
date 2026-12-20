@@ -82,13 +82,17 @@ static class Native
         return info.Time;
     }
 
-    /// <summary>A mouse button went down since the last call.</summary>
-    public static bool ButtonPressed()
+    /// <summary>Some key or mouse button is down, or was since the last call. Which one doesn't matter. Volume and media keys don't count.</summary>
+    public static bool AnyPressed()
     {
         bool pressed = false;
-        foreach (int button in new[] { 1, 2, 4, 5, 6 }) pressed |= (GetAsyncKeyState(button) & 1) != 0;
+        for (int key = 1; key < 0xFF; key++) if (key is < 0xA6 or > 0xB7) pressed |= GetAsyncKeyState(key) != 0;
         return pressed;
     }
+
+    [DllImport("user32.dll")] static extern nint WindowFromPoint(Point p);
+    [DllImport("user32.dll")] static extern nint GetAncestor(nint window, uint which);
+    public static nint WindowUnder(Point p) => GetAncestor(WindowFromPoint(p), 2); // 2 = the whole window, not the control in it
 
     [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(nint handle, uint milliseconds);
 
