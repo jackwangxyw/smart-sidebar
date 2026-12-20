@@ -27,6 +27,13 @@ static class Native
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Id;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Key;
     }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct ProcessEntry
+    {
+        public int Size, Usage, Id; public nint Heap; public int Module, Threads, Parent, Priority, Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name;
+    }
+    delegate bool WindowCallback(nint window, nint data);
     delegate bool MonitorCallback(nint monitor, nint dc, nint rect, nint data);
     public delegate void EventCallback(nint hook, uint what, nint window, int item, int child, uint thread, uint time);
 
@@ -51,6 +58,62 @@ static class Native
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(nint window, int attribute, out int value, int size);
     [DllImport("user32.dll")] public static extern nint SetWinEventHook(uint from, uint to, nint module, EventCallback callback, uint process, uint thread, uint flags);
     [DllImport("user32.dll")] public static extern bool UnhookWinEvent(nint hook);
+
+    [DllImport("user32.dll")] static extern bool EnumWindows(WindowCallback callback, nint data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(nint window, char[] text, int length);
+    [DllImport("user32.dll")] static extern bool ShowWindow(nint window, int how);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern nint CreateToolhelp32Snapshot(uint what, int process);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32FirstW(nint snapshot, ref ProcessEntry entry);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32NextW(nint snapshot, ref ProcessEntry entry);
+    [DllImport("kernel32.dll")] static extern nint OpenProcess(uint access, bool inherit, int process);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageNameW(nint process, uint flags, char[] path, ref int length);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(nint handle);
+
+    public static Dictionary<int, (int Parent, string Name)> Processes()
+    {
+        nint snapshot = CreateToolhelp32Snapshot(2, 0); // 2 = processes
+        if (snapshot == -1) throw new Win32Exception();
+        var all = new Dictionary<int, (int, string)>();
+        var entry = new ProcessEntry { Size = Marshal.SizeOf<ProcessEntry>() };
+        for (bool more = Process32FirstW(snapshot, ref entry); more; more = Process32NextW(snapshot, ref entry)) all[entry.Id] = (entry.Parent, entry.Name);
+        CloseHandle(snapshot);
+        return all;
+    }
+
+    /// <summary>Null when Windows doesn't let us look or it has already exited.</summary>
+    public static string? PathOf(int process)
+    {
+        nint handle = OpenProcess(0x1000, false, process); // 0x1000 = only basic information
+        if (handle == 0) return null;
+        var path = new char[1024]; int length = path.Length;
+        bool got = QueryFullProcessImageNameW(handle, 0, path, ref length);
+        CloseHandle(handle);
+        return got ? new(path, 0, length) : null;
+    }
+
+    /// <summary>Windows with a title from front to back, on all virtual desktops.</summary>
+    public static List<(nint Window, int Process, string Title)> TitledWindows()
+    {
+        var all = new List<(nint, int, string)>();
+        var text = new char[512];
+        EnumWindows((w, _) =>
+        {
+            if (!IsWindowVisible(w) || (GetWindowLongPtrW(w, ExStyle) & ToolWindow) != 0) return true;
+            int length = GetWindowTextW(w, text, text.Length);
+            if (length == 0) return true;
+            GetWindowThreadProcessId(w, out uint process);
+            all.Add((w, (int)process, new(text, 0, length)));
+            return true;
+        }, 0);
+        return all;
+    }
+
+    /// <summary>Goes to a window. If it's on another virtual desktop, Windows switches there.</summary>
+    public static void GoTo(nint window)
+    {
+        if (IsIconic(window)) ShowWindow(window, 9); // 9 = restore
+        SetForegroundWindow(window);
+    }
 
     public static List<Screen> AllScreens()
     {

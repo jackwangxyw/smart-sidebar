@@ -1,5 +1,4 @@
-using System.Diagnostics;
-using System.Windows;
+using System.IO;
 
 namespace SmartSidebar;
 
@@ -10,9 +9,12 @@ static class Program
     static void Main(string[] args)
     {
         string? Option(string name) { int i = Array.IndexOf(args, name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
-        double Seconds() => Stopwatch.GetElapsedTime(0).TotalSeconds;
 
-        var settings = Settings.Load(Option("--settings") ?? Settings.DefaultPath, out _);
-        new Application().Run(new SidebarWindow(settings, new(Seconds), new(Seconds), Option("--frames")));
+        using var only = new Mutex(true, "SmartSidebar is running", out bool first);
+        if (!first) return;
+        // It has no window that could show an error, so a crash leaves a note.
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            File.WriteAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SmartSidebar", "crash.txt"), $"{DateTime.Now}\n{e.ExceptionObject}");
+        new App(Option("--settings") ?? Settings.DefaultPath, Option("--frames")).Run();
     }
 }

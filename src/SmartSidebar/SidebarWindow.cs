@@ -26,12 +26,14 @@ sealed class SidebarWindow : Window
     nint handle;
     TimeSpan lastRender;
     long lastFrame;
-    bool drawing, fullscreen, moving, dragOver, dragAnywhere, wasOpen;
+    bool drawing, fullscreen, moving, dragOver, dragAnywhere, watched;
 
     public readonly SidebarView View;
     public event Action<Settings>? SettingsChanged;
-    /// <summary>True while something shows the CPU, RAM and GPU load.</summary>
-    public event Action<bool>? LoadShown;
+    /// <summary>Whether somebody can see numbers that change by themselves: it's open, or a bubble with some is pinned.</summary>
+    public event Action<bool>? Watched;
+    /// <summary>Another window came to the front, or the front one changed size.</summary>
+    public event Action<nint>? FrontChanged;
     public event Action<string[]>? FilesDropped;
     public event Action<ShelfFile>? FileTaken;
 
@@ -329,6 +331,7 @@ sealed class SidebarWindow : Window
         foreground?.Watch(app);
         if (app != 0 != fullscreen) { fullscreen = app != 0; UpdateHidden(); }
         if (!fullscreen) Native.BringToTop(handle);
+        FrontChanged?.Invoke(Native.GetForegroundWindow());
     }
 
     void UpdateHidden()
@@ -365,8 +368,8 @@ sealed class SidebarWindow : Window
         if (moving && motion.OffScreen) Arrive(Screens.Pick(Native.AllScreens(), settings.Monitor) ?? screen);
         bool fading = Draw(seconds);
 
-        bool open = motion.Open || motion.Active == Load;
-        if (open != wasOpen) { wasOpen = open; LoadShown?.Invoke(open); }
+        bool watch = motion.Open || motion.Active is Load or Claude or Codex or Music;
+        if (watch != watched) { watched = watch; Watched?.Invoke(watch); }
 
         // While it's open with the mouse off it, no mouse event will say when to close, so keep looking.
         if (fading || !motion.Settled || motion.Open && !IsMouseOver) return;

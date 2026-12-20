@@ -6,7 +6,7 @@ using System.Windows.Media.Imaging;
 using SmartSidebar;
 using WindowTest;
 
-// WindowTest <sidebar exe, or - for pretend data> <output folder> <smooth|idle|clicks|focus|desktops|look|front|use|explorer> [left edge of the monitor to use]
+// WindowTest <sidebar exe, or - for pretend data> <output folder> <smooth|idle|clicks|focus|desktops|look|front|use|explorer|real> [left edge of the monitor to use]
 // Covers the monitor with a plain window, simulates the mouse and keyboard, prints results.
 // WindowTest - - bench --panel on   runs the sidebar with pretend data and a panel to set things off.
 // WindowTest - - places   needs neither mouse nor focus, so it can run while somebody uses the PC.
@@ -29,7 +29,7 @@ static class Program
         var screens = Native.AllScreens();
         screen = args.Length > 3 ? screens.Single(s => s.Left == int.Parse(args[3])) : Screens.Pick(screens, null)!;
         model = NewModel();
-        Action test = args[2] switch { "smooth" => Smooth, "idle" => Idle, "clicks" => Clicks, "focus" => Focus, "desktops" => Desktops, "look" => Look, "front" => Front, "use" => Use, "explorer" => Explorer, _ => throw new ArgumentException(args[2]) };
+        Action test = args[2] switch { "smooth" => Smooth, "idle" => Idle, "clicks" => Clicks, "focus" => Focus, "desktops" => Desktops, "look" => Look, "front" => Front, "use" => Use, "explorer" => Explorer, "real" => Real, _ => throw new ArgumentException(args[2]) };
 
         Win.SetThreadExecutionState(0x80000000 | 1 | 2); // keep the screen on while this runs
         Win.timeBeginPeriod(1);
@@ -64,10 +64,11 @@ static class Program
     {
         public readonly Process Process;
         public readonly nint Window;
-        public Sidebar(params string[] more)
+        public Sidebar(params string[] more) : this(new Settings(), more) { }
+        public Sidebar(Settings settings, params string[] more)
         {
             string file = Path.Combine(outDir, "settings.json");
-            new Settings(Monitor: screen.Id).Save(file);
+            (settings with { Monitor = screen.Id }).Save(file);
             Process = exe == "-" ? Process.Start(Environment.ProcessPath!, ["-", "-", "bench", "--settings", file, .. more]) : Process.Start(exe, ["--settings", file, .. more]);
             Window = Win.WindowOf(Process, "Smart Sidebar");
             Thread.Sleep(1200);
@@ -474,6 +475,66 @@ static class Program
         Check(backdrop.Dispatcher.Invoke(() => backdrop.Received.ToArray()) is [var got] && got == file, "dragged it out into another window");
         Check(Saved.Shelf is not { Length: > 0 }, "and it left the shelf");
         Check(File.Exists(file), "and still where it was");
+    }
+
+    // ---------- the real app with real data ----------
+    // Needs Apple Music open with a song in it, Claude Code running and Codex not. It plays, skips and seeks.
+    static void Real()
+    {
+        var sessions = Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync().AsTask().Result;
+        var song = sessions.GetSessions().Single(s => s.SourceAppUserModelId.Contains("AppleMusic"));
+        bool Playing() => song.GetPlaybackInfo().PlaybackStatus == Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+        double At() => song.GetTimelineProperties().Position.TotalSeconds;
+        string Title() => song.TryGetMediaPropertiesAsync().AsTask().Result.Title;
+        double Row(int i) => ItemV(i) + (i < 2 ? 43 : -43); // five items, Codex isn't there
+        void Open(int i) { Move(1, MidV); Thread.Sleep(150); Move(34, Row(i)); Thread.Sleep(1500); }
+        void Press(double u, double v, int wait = 900) { Move(u, v); Thread.Sleep(200); Win.Click(); Thread.Sleep(wait); }
+        void Film(string name, int count) { for (int i = 0; i < count; i++) { Picture($"{name}{i:00}"); Thread.Sleep(10); } }
+
+        string watched = Directory.CreateTempSubdirectory("smart-sidebar-watched-").FullName;
+        try
+        {
+            using var bar = new Sidebar(new Settings(Downloads: true, Folders: [watched]));
+            Thread.Sleep(1500); Picture("real-idle");
+            foreach (var item in new[] { ItemId.Music, ItemId.Claude, ItemId.System, ItemId.Shelf, ItemId.Timer }) { Open((int)item); Thread.Sleep(1200); Picture("real-" + item); }
+
+            // music
+            Open(0);
+            double music = Row(0) - 63 + 47, play = 68 + 211 - 84 - 57; // the bubble's middle, and its play button when the text is short
+            Press(play, music + 19, 1500); Check(Playing(), "play"); Picture("real-play");
+            double before = At(); Win.Scroll(4); Thread.Sleep(350); Picture("real-scrub"); Thread.Sleep(2500);
+            Check(Math.Abs(At() - before - 23) < 3, $"scrolling 4 notches jumps 20 s in Apple Music: {before} -> {At()}");
+            Press(play, music + 19, 1500); Check(!Playing(), "pause");
+            before = At(); Win.Scroll(4); Thread.Sleep(4000); Picture("real-scrub-paused");
+            Press(play, music + 19, 3000); Check(At() - before > 18, $"the same while paused, then playing on: {before} -> {At()}"); Picture("real-scrub-played"); Press(play, music + 19);
+            Move(68 + 211 - 47, music); Thread.Sleep(300); Win.Click(); Film("grow", 40); Thread.Sleep(800); Picture("real-big");
+            Check(Saved.BigMusic, "the cover makes it big");
+            string title = Title(); Press(68 + 276 - 84 - 92, music - 47 + 368, 3000); Picture("real-next"); Check(Title() != title, $"next: {title} -> {Title()}");
+            Press(68 + 276 - 84 - 16, music - 47 + 368, 3000); Picture("real-previous"); Console.WriteLine($"      previous: {Title()}");
+            Press(68 + 276 - 84 - 54, music - 47 + 368, 4000); Picture("real-length"); Press(68 + 276 - 84 - 54, music - 47 + 368);
+            Move(68 + 276 - 100, music - 47 + 138); Thread.Sleep(300); Win.Click(); Film("shrink", 40);
+            Away(); Move(1, MidV); Thread.Sleep(150); Move(34, Row(0)); Film("open", 30); Move(900, MidV); Film("close", 30);
+
+            // a file lands
+            Away();
+            string landed = Path.Combine(watched, "new part.step");
+            File.WriteAllText(landed + ".crdownload", "x"); Thread.Sleep(900); Picture("real-unfinished");
+            File.Move(landed + ".crdownload", landed); Thread.Sleep(650); Film("gulp", 12);
+            Open((int)ItemId.Shelf); Picture("real-landed");
+            Away();
+
+            // the hook
+            using (var pipe = new System.IO.Pipes.NamedPipeClientStream(".", "SmartSidebar", System.IO.Pipes.PipeDirection.Out))
+            {
+                pipe.Connect(2000);
+                int claude = int.Parse(Environment.GetEnvironmentVariable("CLAUDE_PID")!);
+                pipe.Write(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { @event = "Stop", cwd = Environment.CurrentDirectory, pid = claude }));
+            }
+            Thread.Sleep(1500); Picture("real-done");
+            Open(1); Picture("real-message");
+            Away();
+        }
+        finally { Directory.Delete(watched, true); }
     }
 
     // ---------- look ----------

@@ -1,0 +1,192 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Threading;
+
+namespace SmartSidebar;
+
+/// <summary>Connects the sidebar to the real music, limits, load and files.</summary>
+sealed class App : Application
+{
+    static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SmartSidebar");
+    static readonly string CodexSessions = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex", "sessions");
+    const string LimitsFile = "claude-usage.json"; // written by ~/.claude/statusline.py
+
+    readonly string settingsPath;
+    readonly Player player = new(Seconds);
+    readonly Countdown timer = new(Seconds);
+    readonly SidebarWindow bar;
+    readonly AppleMusic music;
+    readonly Load load = new();
+    readonly Shelf shelf = new();
+    readonly DispatcherTimer save = new() { Interval = TimeSpan.FromMilliseconds(500) }, second = new() { Interval = TimeSpan.FromSeconds(1) }, limitReset = new();
+    readonly CancellationTokenSource quitting = new();
+    FileSystemWatcher? limitsWatcher;
+    Limits? claude, codex;
+    bool claudeRuns, codexRuns, looking;
+    readonly HashSet<nint> claudeWindows = []; // where Claude is waiting
+    nint newestWindow;
+    bool waiting;
+
+    static double Seconds() => Stopwatch.GetElapsedTime(0).TotalSeconds;
+
+    public App(string settingsPath, string? framesFile)
+    {
+        this.settingsPath = settingsPath;
+        var settings = Settings.Load(settingsPath, out bool damaged);
+        bar = new(settings, player, timer, framesFile);
+        bar.SettingsChanged += s => { save.Stop(); save.Start(); shelf.Use(s); };
+        save.Tick += (_, _) => Save();
+        var panel = bar.View.Settings;
+        if (damaged) panel.Notice = "Settings file was damaged, using defaults";
+        panel.Quit += Shutdown;
+        panel.Startup = Autostart.On;
+        panel.StartupChanged += on => { Autostart.On = on; panel.Startup = on; };
+        panel.AddFolder += AddFolder;
+
+        music = new(player);
+        music.Changed += bar.ShowMusic;
+        bar.View.Music.PlayPause += music.PlayPause;
+        bar.View.Music.Skip += music.Skip;
+        bar.View.Music.Seek += music.Seek;
+
+        second.Tick += (_, _) => EachSecond();
+        bar.Watched += on =>
+        {
+            second.IsEnabled = on;
+            if (!on) return;
+            load.Begin();
+            music.ReadPosition();
+            LookForApps();
+            shelf.Refresh();
+        };
+
+        bar.View.Claude.Open += () => { var to = newestWindow; Seen(); if (to != 0) Native.GoTo(to); };
+        bar.FrontChanged += front => { if (claudeWindows.Contains(front)) Seen(); };
+        limitReset.Tick += (_, _) => { limitReset.Stop(); ShowLimits(); };
+
+        shelf.Changed += bar.ShowShelf;
+        shelf.Landed += bar.DownloadLanded;
+        bar.FilesDropped += paths => bar.Change(bar.Settings with { Shelf = [.. paths.Union(bar.Settings.Shelf ?? [], StringComparer.OrdinalIgnoreCase)] });
+        bar.FileTaken += file => bar.Change(bar.Settings with { Shelf = [.. (bar.Settings.Shelf ?? []).Except([file.Path], StringComparer.OrdinalIgnoreCase)] });
+        bar.View.Shelf.Clear += () => bar.Change(bar.Settings with { Shelf = null });
+    }
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        bar.Show();
+        shelf.Use(bar.Settings);
+        Directory.CreateDirectory(Data);
+        limitsWatcher = new(Data, LimitsFile) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite };
+        limitsWatcher.Renamed += (_, _) => Dispatcher.BeginInvoke(ReadLimits);
+        limitsWatcher.Changed += (_, _) => Dispatcher.BeginInvoke(ReadLimits);
+        limitsWatcher.EnableRaisingEvents = true;
+        ReadLimits();
+        LookForApps();
+        _ = HookPipe.Listen(HookPipe.Name, Hear, quitting.Token);
+        _ = music.Start();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        quitting.Cancel();
+        if (save.IsEnabled) Save();
+        limitsWatcher?.Dispose();
+        shelf.Dispose();
+        load.Dispose();
+        base.OnExit(e);
+    }
+
+    void Save() { save.Stop(); bar.Settings.Save(settingsPath); }
+
+    // Only while the sidebar is open, or a pinned bubble needs it.
+    int seconds;
+    void EachSecond()
+    {
+        var (cpu, ram, gpu) = load.Read();
+        bar.ShowLoad(cpu, ram, gpu);
+        music.ReadPosition();
+        if (++seconds % 3 == 0) LookForApps();
+    }
+
+    // ---------- Claude and Codex ----------
+
+    async void LookForApps()
+    {
+        if (looking) return;
+        looking = true;
+        (claudeRuns, codexRuns, var newCodex) = await Task.Run(() =>
+        {
+            var (a, b) = ClaudeWindow.Running();
+            return (a, b, b ? ReadCodex() : null);
+        });
+        codex = newCodex ?? codex;
+        looking = false;
+        ShowLimits();
+    }
+
+    void ReadLimits()
+    {
+        string text;
+        try { using var reader = new StreamReader(new FileStream(Path.Combine(Data, LimitsFile), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)); text = reader.ReadToEnd(); }
+        catch (IOException) { return; } // not there yet, or being swapped, which comes with another event
+        if (Limits.FromClaude(text) is not { } now) return;
+        var before = claude?.Show(DateTimeOffset.Now).Now;
+        // after a reset nothing is known until the first reply, and that one starts from zero
+        if (before == null && claude?.Five is { } old && old.Resets <= DateTimeOffset.Now) before = 0;
+        claude = now;
+        ShowLimits();
+        if (now.Show(DateTimeOffset.Now).Now is { } percent && Limits.Warning(before, percent) is var alert and not Alert.None) bar.Raise(alert);
+    }
+
+    void ShowLimits()
+    {
+        var now = DateTimeOffset.Now;
+        var usage = claude?.Show(now) ?? new(null, null, "");
+        if (!(usage.Now >= Limits.High)) bar.ClearUsageAlert();
+        bar.ShowUsage(ItemId.Claude, claudeRuns || waiting ? usage : null);
+        bar.ShowUsage(ItemId.Codex, codexRuns ? codex?.Show(now) ?? new(null, null, "") : null);
+        limitReset.Stop();
+        if (claude?.Five is { } five && five.Resets > now) { limitReset.Interval = five.Resets - now + TimeSpan.FromSeconds(1); limitReset.Start(); }
+    }
+
+    // The newest session that has limits in it. Only the end of the file, they can get big.
+    static Limits? ReadCodex()
+    {
+        if (!Directory.Exists(CodexSessions)) return null;
+        foreach (var file in new DirectoryInfo(CodexSessions).EnumerateFiles("*.jsonl", SearchOption.AllDirectories).OrderByDescending(f => f.LastWriteTimeUtc).Take(3))
+        {
+            using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            stream.Seek(-Math.Min(stream.Length, 1 << 20), SeekOrigin.End);
+            if (Limits.FromCodex(new StreamReader(stream).ReadToEnd().Split('\n')) is { } limits) return limits;
+        }
+        return null;
+    }
+
+    async void Hear(ClaudeEvent e)
+    {
+        nint window = await Task.Run(() => ClaudeWindow.Of(e.Process, e.Folder));
+        if (window != 0 && window == Native.GetForegroundWindow()) return; // already looking at it
+        if (window != 0) claudeWindows.Add(window);
+        (newestWindow, waiting) = (window, true);
+        ShowLimits();
+        bar.Tell(e.Done ? Alert.Done : Alert.Ask, e.Text);
+    }
+
+    // Going to a Claude window clears everything Claude had to say.
+    void Seen()
+    {
+        claudeWindows.Clear();
+        (newestWindow, waiting) = (0, false);
+        bar.ClearClaude();
+        ShowLimits();
+    }
+
+    void AddFolder()
+    {
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Show new files from this folder" };
+        if (dialog.ShowDialog() != true) return;
+        bar.Change(bar.Settings with { Folders = [.. (bar.Settings.Folders ?? []).Union([dialog.FolderName], StringComparer.OrdinalIgnoreCase)] });
+    }
+}

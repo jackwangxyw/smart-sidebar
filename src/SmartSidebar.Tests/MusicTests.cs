@@ -1,0 +1,130 @@
+using System.Windows.Media;
+
+namespace SmartSidebar.Tests;
+
+public sealed class MusicTests
+{
+    double now = 500;
+    readonly Player p;
+    public MusicTests() => p = new(() => now) { Track = new("t", "a", 200, null, Colors.Red) };
+
+    [Fact]
+    public void Runs_on_by_itself_while_playing_and_stops_at_the_end()
+    {
+        p.Position = 10; now += 5;
+        Assert.Equal(10, p.Position);
+        p.Playing = true; now += 5;
+        Assert.Equal(15, p.Position);
+        p.Playing = false; now += 5;
+        Assert.Equal(15, p.Position);
+        p.Playing = true; now += 1000;
+        Assert.Equal(200, p.Position);
+    }
+
+    [Fact]
+    public void Unknown_length_just_keeps_counting()
+    {
+        p.Track = p.Track! with { Length = 0 };
+        p.Playing = true; now += 1000;
+        Assert.Equal(1000, p.Position);
+    }
+
+    // Apple Music only says whole seconds, about once a second. Following that would make the bar stutter.
+    [Fact]
+    public void Small_differences_are_rounding_big_ones_are_real()
+    {
+        p.Playing = true; p.Position = 50.9;
+        p.Report(50, 0.2);
+        Assert.Equal(50.9, p.Position, 1e-9);
+        p.Report(49, 0.5);
+        Assert.Equal(50.9, p.Position, 1e-9); // 1.4 s off
+        p.Report(90, 1);
+        Assert.Equal(91, p.Position, 1e-9); // jumped in Apple Music, and the report is a second old
+        p.Playing = false;
+        p.Report(30, 60);
+        Assert.Equal(30, p.Position, 1e-9); // paused: its age means nothing
+    }
+
+    // Paused, Apple Music keeps repeating the report from before the jump until it plays again.
+    [Fact]
+    public void Reports_from_before_a_jump_never_count()
+    {
+        p.Position = 45;
+        p.SeekTo(65);
+        now += 60; p.Report(45, 61);
+        Assert.Equal(65, p.Position);
+        p.Report(70, 1); // from after it
+        Assert.Equal(70, p.Position);
+    }
+
+    [Fact]
+    public void Reports_right_after_seeking_are_still_about_the_old_place()
+    {
+        p.Playing = true; p.Position = 50;
+        p.SeekTo(120);
+        Assert.Equal(120, p.Position);
+        now += 1; p.Report(51, 0);
+        Assert.Equal(121, p.Position);
+        now += 1.5; p.Report(52, 0); // it never went there
+        Assert.Equal(52, p.Position);
+    }
+
+    [Fact]
+    public void New_track_starts_where_it_is_reported()
+    {
+        p.Playing = true; p.Position = 150; p.SeekTo(160);
+        p.Change(new("n", "a", 100, null, Colors.Red), 1, 0.5);
+        Assert.Equal(1.5, p.Position);
+        p.Change(p.Track! with { Accent = Colors.Blue }, 1, 0.5); // only the cover came in later
+        now += 10; p.Change(p.Track! with { Accent = Colors.Green }, 0, 0);
+        Assert.Equal(11.5, p.Position);
+    }
+
+    [Theory]
+    [InlineData("A$AP Rocky \u2014 Highest 2 Lowest (Original Soundtrack)", "A$AP Rocky", "Highest 2 Lowest (Original Soundtrack)")]
+    [InlineData("Polyphia", "Polyphia", "")]
+    [InlineData("AC\u2014DC", "AC\u2014DC", "")]
+    [InlineData("One \u2014 Two \u2014 Live", "One", "Two \u2014 Live")]
+    [InlineData("\u5468\u6770\u502b \u2014 \u8303\u7279\u897f", "\u5468\u6770\u502b", "\u8303\u7279\u897f")]
+    [InlineData(" \u2014 Album", "", "Album")]
+    [InlineData("", "", "")]
+    public void Splits_the_album_off_the_artist(string both, string artist, string album) => Assert.Equal((artist, album), AppleMusic.Split(both));
+
+    static Color Accent(params (int Hex, int Count)[] colors)
+    {
+        var pixels = colors.SelectMany(c => Enumerable.Repeat(new byte[] { (byte)c.Hex, (byte)(c.Hex >> 8), (byte)(c.Hex >> 16), 255 }, c.Count)).SelectMany(b => b).ToArray();
+        return Cover.Accent(pixels);
+    }
+    static double Light(Color c) => (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255;
+
+    [Fact]
+    public void Accent_is_the_strongest_color_not_the_most_common_one()
+    {
+        var c = Accent((0x101010, 700), (0xf0f0f0, 200), (0xe4432f, 100));
+        Assert.True(c.R > 200 && c.G < 120 && c.B < 120, $"{c}");
+    }
+
+    [Fact]
+    public void One_odd_pixel_doesnt_decide()
+    {
+        var c = Accent((0x2060c0, 999), (0xff0000, 1));
+        Assert.True(c.B > c.R, $"{c}");
+    }
+
+    [Fact]
+    public void Dark_covers_get_an_accent_bright_enough_for_black()
+    {
+        var c = Accent((0x0a0f3c, 900), (0x000000, 100));
+        Assert.True(Light(c) >= 0.28 && c.B > c.R, $"{c} {Light(c)}");
+    }
+
+    [Theory, InlineData(0x000000), InlineData(0x808080), InlineData(0xffffff), InlineData(0x1c1b1c)]
+    public void Covers_without_color_get_light_gray(int hex)
+    {
+        var c = Accent((hex, 400));
+        Assert.True(Math.Max(c.R, Math.Max(c.G, c.B)) - Math.Min(c.R, Math.Min(c.G, c.B)) < 20 && Light(c) > 0.7, $"{c}");
+    }
+
+    [Fact]
+    public void Nothing_to_look_at() => Assert.True(Light(Cover.Accent([])) > 0.7);
+}

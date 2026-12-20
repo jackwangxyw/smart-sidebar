@@ -171,7 +171,7 @@ sealed class MusicPanel : Panel
     void JumpTo(double seconds)
     {
         if (player.Track is not { Length: > 0 } t) return;
-        player.Position = Math.Clamp(seconds, 0, t.Length - 1);
+        player.SeekTo(Math.Clamp(seconds, 0, t.Length - 1));
         ShowPosition();
         Seek?.Invoke(player.Position);
     }

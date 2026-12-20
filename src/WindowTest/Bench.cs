@@ -95,7 +95,7 @@ static class Bench
             gpu = Math.Clamp(gpu + (dice.NextDouble() - 0.48) * 16, 8, 96); cpu = Math.Clamp(cpu + (dice.NextDouble() - 0.5) * 9, 3, 70); ram = Math.Clamp(ram + (dice.NextDouble() - 0.5) * 1.5, 30, 80);
             bar.ShowLoad(cpu, ram, gpu);
         };
-        bar.LoadShown += on => load.IsEnabled = on && Option("--still") == null;
+        bar.Watched += on => load.IsEnabled = on && Option("--still") == null;
         bar.ShowLoad(cpu, ram, gpu);
 
         // shelf
