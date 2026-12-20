@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Smart Sidebar mockup</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="mockup.css">
+</head>
+<body data-bg="dusk">
+
+<div id="desk">
+  <div class="win light"><i></i><b></b><b></b><b></b><b></b><b></b><b></b></div>
+  <div class="win dark" id="claudeWin"><i>Claude</i><b></b><b></b><b></b><b></b><b></b></div>
+  <div class="max"><div class="page"><h1></h1><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div><div class="scroll"></div></div>
+</div>
+
+<button id="gear" aria-label="Settings"></button>
+
+<svg id="shape" aria-hidden="true">
+  <defs>
+    <clipPath id="clip"><path id="clipPath"/></clipPath>
+  </defs>
+  <path id="body"/>
+  <g clip-path="url(#clip)">
+    <rect id="track" width="5" rx="2.5" fill="#37383b"/>
+    <rect id="drain" width="5" rx="2.5" fill="#4a9eff"/>
+  </g>
+</svg>
+
+<div id="content"></div>
+
+<aside id="bench">
+  <header><strong>Test bench</strong><span>Not part of the sidebar. Press H to hide it.</span></header>
+  <p>Click the Claude window behind this to clear any Claude alert.</p>
+  <section>
+    <h2>Trigger</h2>
+    <div class="row">
+      <button data-do="done">Claude finishes</button>
+      <button data-do="ask">Claude asks permission</button>
+      <button data-do="download">Download lands</button>
+      <button data-do="timer">Timer ends in 3 s</button>
+      <button data-do="track">Next track</button>
+      <button data-do="high">Claude hits 94%</button>
+      <button data-do="out">Claude runs out</button>
+      <button data-do="reset">Claude limit resets</button>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" data-run="claude" checked> Claude running</label>
+      <label><input type="checkbox" data-run="codex" checked> Codex running</label>
+    </div>
+  </section>
+  <section>
+    <h2>Feel</h2>
+    <div id="sliders"></div>
+    <div class="row">
+      <label><input type="checkbox" id="slow"> Quarter speed</label>
+      <button id="copy">Copy values</button>
+      <button id="reset">Reset</button>
+    </div>
+  </section>
+  <section>
+    <h2>Behind it</h2>
+    <div class="row" id="bgs">
+      <button data-bg="dusk">Dark wallpaper</button>
+      <button data-bg="paper">Light wallpaper</button>
+      <button data-bg="max">Maximized window</button>
+      <button id="full">Fullscreen</button>
+    </div>
+  </section>
+</aside>
+
+<script src="shape.js"></script>
+<script src="mockup.js"></script>
+</body>
+</html>
