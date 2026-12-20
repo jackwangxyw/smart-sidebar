@@ -205,6 +205,7 @@ sealed class UsagePanel : Panel
     public UsagePanel(string name)
     {
         title.Text = this.name = name;
+        title.MaxWidth = 210; // a long folder name ends in dots
         note.Margin = new(7, 2, 0, 0);
         head.Children.Add(dot); head.Children.Add(title); head.Children.Add(note);
         Add(head, 20, 15);

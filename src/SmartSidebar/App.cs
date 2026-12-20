@@ -8,7 +8,7 @@ namespace SmartSidebar;
 /// <summary>Connects the sidebar to the real music, limits, load and files.</summary>
 sealed class App : Application
 {
-    static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SmartSidebar");
+    public static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SmartSidebar");
     static readonly string CodexSessions = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex", "sessions");
     const string LimitsFile = "claude-usage.json"; // written by ~/.claude/statusline.py
 
@@ -77,7 +77,6 @@ sealed class App : Application
         base.OnStartup(e);
         bar.Show();
         shelf.Use(bar.Settings);
-        Directory.CreateDirectory(Data);
         limitsWatcher = new(Data, LimitsFile) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite };
         limitsWatcher.Renamed += (_, _) => Dispatcher.BeginInvoke(ReadLimits);
         limitsWatcher.Changed += (_, _) => Dispatcher.BeginInvoke(ReadLimits);

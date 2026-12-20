@@ -14,9 +14,11 @@ static class ClaudeWindow
         var windows = Native.TitledWindows();
         for (int i = 0; i < 32 && processes.TryGetValue(process, out var p); i++)
         {
-            if (p.Name.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase)) return 0; // it started the program, the session isn't in it
-            var mine = windows.Where(w => w.Process == process).Select(w => (w.Window, w.Title)).ToList();
-            if (mine.Count > 0) return Pick(mine, folder);
+            // A shell started from the Start menu belongs to Explorer, and shows up in Windows Terminal without being its child.
+            bool loose = p.Name.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase);
+            var mine = windows.Where(w => loose ? processes.TryGetValue(w.Process, out var owner) && owner.Name.Equals("WindowsTerminal.exe", StringComparison.OrdinalIgnoreCase) : w.Process == process)
+                .Select(w => (w.Window, w.Title)).ToList();
+            if (mine.Count > 0 || loose) return Pick(mine, folder);
             process = p.Parent;
         }
         return 0;

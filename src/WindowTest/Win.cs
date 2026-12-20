@@ -55,6 +55,8 @@ static class Win
             throw new InvalidOperationException($"Mouse is at {p.X},{p.Y} but was left at {e.X},{e.Y}. Someone is using it.");
     }
 
+    public static void GetWindowText(nint w, out string title) { var text = new System.Text.StringBuilder(300); GetWindowTextW(w, text, 300); title = text.ToString(); }
+
     public static void MoveTo(double x, double y)
     {
         CheckAlone();

@@ -6,7 +6,7 @@ using System.Windows.Media.Imaging;
 using SmartSidebar;
 using WindowTest;
 
-// WindowTest <sidebar exe, or - for pretend data> <output folder> <smooth|idle|clicks|focus|desktops|look|front|use|explorer|real> [left edge of the monitor to use]
+// WindowTest <sidebar exe, or - for pretend data> <output folder> <smooth|idle|clicks|focus|desktops|look|front|use|explorer|real|finish> [left edge of the monitor to use]
 // Covers the monitor with a plain window, simulates the mouse and keyboard, prints results.
 // WindowTest - - bench --panel on   runs the sidebar with pretend data and a panel to set things off.
 // WindowTest - - places   needs neither mouse nor focus, so it can run while somebody uses the PC.
@@ -29,7 +29,7 @@ static class Program
         var screens = Native.AllScreens();
         screen = args.Length > 3 ? screens.Single(s => s.Left == int.Parse(args[3])) : Screens.Pick(screens, null)!;
         model = NewModel();
-        Action test = args[2] switch { "smooth" => Smooth, "idle" => Idle, "clicks" => Clicks, "focus" => Focus, "desktops" => Desktops, "look" => Look, "front" => Front, "use" => Use, "explorer" => Explorer, "real" => Real, _ => throw new ArgumentException(args[2]) };
+        Action test = args[2] switch { "smooth" => Smooth, "idle" => Idle, "clicks" => Clicks, "focus" => Focus, "desktops" => Desktops, "look" => Look, "front" => Front, "use" => Use, "explorer" => Explorer, "real" => Real, "finish" => Finish, _ => throw new ArgumentException(args[2]) };
 
         Win.SetThreadExecutionState(0x80000000 | 1 | 2); // keep the screen on while this runs
         Win.timeBeginPeriod(1);
@@ -535,6 +535,64 @@ static class Program
             Away();
         }
         finally { Directory.Delete(watched, true); }
+    }
+
+    static void Hook(string name, string folder, int process)
+    {
+        using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", "SmartSidebar", System.IO.Pipes.PipeDirection.Out);
+        pipe.Connect(2000);
+        pipe.Write(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { @event = name, cwd = folder, pid = process }));
+    }
+
+    // The rest of the real app. Needs Claude Code running in VS Code.
+    static void Finish()
+    {
+        const string run = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run";
+        double Row(int i) => ItemV(i) + (i < 2 ? 43 : -43);
+        double gear = ItemV(5) - 43 + 63 + 34, panel = MidV - Motion.SettingsSize.H / 2;
+        double R(double x) => 340 - x;
+        void Press(double u, double v, int wait = 900) { Move(u, v); Thread.Sleep(200); Win.Click(); Thread.Sleep(wait); }
+        string Started() => (string?)Microsoft.Win32.Registry.GetValue(run, "SmartSidebar", null) ?? "";
+        int claude = int.Parse(Environment.GetEnvironmentVariable("CLAUDE_PID")!);
+        Guid desktop = Win.CurrentDesktop;
+        string project = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "nowhere", "Smart Sidebar", "src"));
+
+        string file = Path.Combine(outDir, "settings.json");
+        File.WriteAllText(file, "{\"side\": \"rig");
+        var process = Process.Start(exe, ["--settings", file]);
+        nint window = Win.WindowOf(process, "Smart Sidebar");
+        Thread.Sleep(2500);
+
+        OpenAt(3); Press(Motion.GearU, gear); Picture("finish-damaged");
+        Check(File.Exists(Path.Combine(outDir, "settings.damaged.json")), "the damaged settings file was kept");
+        if (Started() != "") throw new InvalidOperationException("It already starts with Windows, not touching that");
+        Press(R(300), panel + 371); Picture("finish-startup");
+        Check(Started() == $"\"{exe}\"", $"start with Windows: {Started()}");
+        Press(R(300), panel + 371); Check(Started() == "", "and off again");
+
+        Press(R(87), panel + 36); Move(R(100), panel + 300); Win.Scroll(-10); Thread.Sleep(600); Picture("finish-items");
+        Press(R(60), panel + 68 + 324 - 16, 2500);
+        nint dialog = Win.GetForegroundWindow(); Picture("finish-folder");
+        Win.GetWindowText(dialog, out string title); Check(title == "Show new files from this folder", $"the folder picker is in front: {title}");
+        Win.Chord(0x1B); Thread.Sleep(800);
+        Press(R(302), panel + 36); Away();
+
+        // Open goes to this session's window
+        Hook("Notification", @"C:\a folder with quite a long name for a project", claude); Thread.Sleep(1500); Picture("finish-ask");
+        OpenAt(1); Move(34, Row(1)); Thread.Sleep(1200); Picture("finish-long");
+        Hook("Stop", project, claude); Thread.Sleep(1200); Picture("finish-newer");
+        Press(68 + 16 + 33, Row(1) + 15, 2000);
+        nint code = Win.GetForegroundWindow(); Win.GetWindowText(code, out title);
+        Check(title.Contains("Smart Sidebar") && title.EndsWith("Visual Studio Code"), $"Open went to: {title}");
+        Win.SwitchTo(desktop); Win.SetForegroundWindow(backdrop.Handle); Away(); Picture("finish-opened");
+
+        // and so does going there without it
+        Hook("Stop", project, claude); Thread.Sleep(1500); Picture("finish-waiting");
+        Win.SetForegroundWindow(code); Thread.Sleep(1800); Win.SwitchTo(desktop); Thread.Sleep(500); Picture("finish-seen");
+        Win.SetForegroundWindow(code); Thread.Sleep(1200); Hook("Stop", project, claude); Thread.Sleep(1200); Win.SwitchTo(desktop); Thread.Sleep(300); Picture("finish-ignored");
+
+        OpenAt(3); Press(Motion.GearU, gear); Press(R(36), panel + 398 + 10, 100);
+        Check(process.WaitForExit(5000) && process.ExitCode == 0, "Quit ends it");
     }
 
     // ---------- look ----------
