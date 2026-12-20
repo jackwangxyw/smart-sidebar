@@ -17,7 +17,7 @@ sealed class Waiting(Func<nint, bool> windowExists, Func<int, bool> processRuns,
 
     public void Add(nint window, int process)
     {
-        if (!processRuns(process)) process = 0; // ended right after sending it, which says nothing
+        if (window == 0 && !processRuns(process)) process = 0; // ended right after sending it, which says nothing
         sessions.RemoveAll(s => s == (window, process));
         sessions.Add((window, process));
         since = clock();

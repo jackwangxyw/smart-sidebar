@@ -571,9 +571,12 @@ static class Program
                 }
             }
 
-            // a folder that comes later, like a USB stick
-            string late = Path.Combine(folder, "stick");
-            using (var bar = new Sidebar(new Settings(Downloads: false, Screenshots: false, Off: others, Folders: [late])))
+            // a folder that comes later, like a USB stick, next to one that may not be opened
+            string late = Path.Combine(folder, "stick"), locked = Path.Combine(folder, "locked");
+            Directory.CreateDirectory(locked);
+            Process.Start(new ProcessStartInfo("icacls", $"\"{locked}\" /deny \"{Environment.UserName}:(OI)(CI)(RD)\"") { CreateNoWindow = true, RedirectStandardOutput = true })!.WaitForExit();
+            try { Directory.GetFiles(locked); throw new InvalidOperationException("The folder isn't locked"); } catch (UnauthorizedAccessException) { }
+            using (var bar = new Sidebar(new Settings(Downloads: false, Screenshots: false, Off: others, Folders: [locked, late])))
             {
                 Directory.CreateDirectory(late); File.WriteAllText(Path.Combine(late, "on the stick.step"), "x");
                 Pin(); Thread.Sleep(800); Away(); Picture("shelf-late");
@@ -582,7 +585,10 @@ static class Program
                 Directory.CreateDirectory(late); File.WriteAllText(Path.Combine(late, "back again.step"), "x");
                 Move(1, MidV); Thread.Sleep(1200); Away(); Picture("shelf-late-back");
                 Check(!bar.Process.HasExited, "still running after its folder came and went");
+                bar.Process.Refresh(); var used = bar.Process.TotalProcessorTime; Thread.Sleep(10_000); bar.Process.Refresh();
+                Check((bar.Process.TotalProcessorTime - used).TotalMilliseconds < 100, $"idle with a locked folder: {(bar.Process.TotalProcessorTime - used).TotalMilliseconds} ms in 10 s");
             }
+            Process.Start(new ProcessStartInfo("icacls", $"\"{locked}\" /reset") { CreateNoWindow = true, RedirectStandardOutput = true })!.WaitForExit();
         }
         finally { Directory.Delete(folder, true); }
     }

@@ -9,7 +9,7 @@ static class Recent
     static readonly EnumerationOptions TopLevel = new() { AttributesToSkip = FileAttributes.Hidden | FileAttributes.System, IgnoreInaccessible = true };
 
     public static List<string> Newest(IEnumerable<string> folders, int count) =>
-        [.. folders.Distinct(StringComparer.OrdinalIgnoreCase).Where(Directory.Exists)
+        [.. folders.Distinct(StringComparer.OrdinalIgnoreCase)
             .SelectMany(In)
             .Where(f => !Unfinished.Contains(f.Extension) && !f.Name.StartsWith("~$") && f.Length > 0)
             .OrderByDescending(Arrived)
@@ -18,7 +18,7 @@ static class Recent
     static FileInfo[] In(string folder)
     {
         try { return new DirectoryInfo(folder).GetFiles("*", TopLevel); }
-        catch (IOException) { return []; } // a drive that was pulled out just now
+        catch (IOException) { return []; } // not there, like a USB stick
     }
 
     // A file that was moved here keeps its old change date, one that was downloaded slowly its old creation date.

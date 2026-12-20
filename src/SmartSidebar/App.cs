@@ -24,9 +24,9 @@ sealed class App : Application
     FileSystemWatcher? limitsWatcher;
     Limits? claude, codex;
     bool claudeRuns, codexRuns, looking, measuring;
-    readonly Waiting waiting = new(Native.IsWindow, p => Native.Processes().ContainsKey(p), Seconds);
+    readonly Waiting waiting = new(Native.IsWindow, Native.Runs, Seconds);
     readonly DispatcherTimer attention = new(); // runs while Claude is waiting
-    nint front;
+    readonly DispatcherTimer comeback = new() { Interval = TimeSpan.FromSeconds(3) }; // runs while Claude or Codex is pinned but not running
 
     static double Seconds() => Stopwatch.GetElapsedTime(0).TotalSeconds;
 
@@ -62,8 +62,9 @@ sealed class App : Application
         };
 
         bar.View.Claude.Open += () => { var to = waiting.Newest; Seen(); if (to != 0) Native.GoTo(to); };
-        bar.FrontChanged += now => { if (now != front && waiting.In(now)) Seen(); front = now; };
+        bar.FrontChanged += front => { if (waiting.In(front)) Seen(); };
         attention.Tick += (_, _) => Attend();
+        comeback.Tick += (_, _) => LookForApps();
         limitReset.Tick += (_, _) => { limitReset.Stop(); ShowLimits(); };
 
         shelf.Changed += bar.ShowShelf;
@@ -99,7 +100,7 @@ sealed class App : Application
 
     void Save() { save.Stop(); bar.Settings.Save(settingsPath); }
 
-    // Only while the sidebar is open, or a pinned item needs it.
+    // Only while the sidebar is open, or a pinned bubble needs it.
     int seconds;
     void EachSecond()
     {
@@ -142,10 +143,7 @@ sealed class App : Application
 
     void ReadLimits()
     {
-        string text;
-        try { using var reader = new StreamReader(new FileStream(Path.Combine(Data, LimitsFile), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)); text = reader.ReadToEnd(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; } // not there yet, or being swapped, which comes with another event
-        if (Limits.FromClaude(text) is not { } now) return;
+        if (ReadEnd(Path.Combine(Data, LimitsFile)) is not { } text || Limits.FromClaude(text) is not { } now) return; // when it's being swapped, another event comes
         var alert = Limits.Warning(claude, now, DateTimeOffset.Now);
         claude = now;
         ShowLimits();
@@ -159,6 +157,7 @@ sealed class App : Application
         if (!(usage.Now >= Limits.High)) bar.ClearUsageAlert();
         bar.ShowUsage(ItemId.Claude, claudeRuns || waiting.Any ? usage : null);
         bar.ShowUsage(ItemId.Codex, codexRuns ? codex?.Show(now) ?? new(null, null, "") : null);
+        comeback.IsEnabled = bar.PinnedAway;
         limitReset.Stop();
         if (claude?.Five is { } five && five.Resets > now) { limitReset.Interval = five.Resets - now + TimeSpan.FromSeconds(1); limitReset.Start(); }
     }
@@ -169,17 +168,21 @@ sealed class App : Application
         if (!Directory.Exists(CodexSessions)) return null;
         foreach (var file in new DirectoryInfo(CodexSessions).EnumerateFiles("*.jsonl", SearchOption.AllDirectories).OrderByDescending(f => f.LastWriteTimeUtc).Take(3))
         {
-            string text;
-            try
-            {
-                using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                stream.Seek(-Math.Min(stream.Length, 1 << 20), SeekOrigin.End);
-                text = new StreamReader(stream).ReadToEnd();
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; } // just deleted, or locked
-            if (Limits.FromCodex(text.Split('\n')) is { } limits) return limits;
+            if (ReadEnd(file.FullName) is { } text && Limits.FromCodex(text.Split('\n')) is { } limits) return limits;
         }
         return null;
+    }
+
+    /// <returns>The last megabyte of it. Null if it isn't there, or is being swapped or deleted.</returns>
+    static string? ReadEnd(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            stream.Seek(-Math.Min(stream.Length, 1 << 20), SeekOrigin.End);
+            return new StreamReader(stream).ReadToEnd();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     async void Hear(ClaudeEvent e)

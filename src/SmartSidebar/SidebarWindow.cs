@@ -23,7 +23,7 @@ sealed class SidebarWindow : Window
     Screen screen;
     Foreground? foreground;
     DragWatch? drags;
-    nint handle;
+    nint handle, front;
     TimeSpan lastRender;
     long lastFrame;
     bool drawing, fullscreen, moving, dragOver, dragAnywhere, watched;
@@ -32,7 +32,7 @@ sealed class SidebarWindow : Window
     public event Action<Settings>? SettingsChanged;
     /// <summary>Whether somebody can see numbers that change by themselves: it's open, or a bubble with some is pinned.</summary>
     public event Action<bool>? Watched;
-    /// <summary>Another window came to the front, or the front one changed size.</summary>
+    /// <summary>Another window came to the front.</summary>
     public event Action<nint>? FrontChanged;
     public event Action<string[]>? FilesDropped;
     public event Action<ShelfFile>? FileTaken;
@@ -131,7 +131,7 @@ sealed class SidebarWindow : Window
     {
         View.Shelf.Show(files, kept);
         View.Icons[ShelfItem].Caption = kept > 0 ? $"{kept}" : "Shelf";
-        Arrange();
+        Wake();
     }
 
     /// <summary>Claude finished or wants something.</summary>
@@ -156,6 +156,8 @@ sealed class SidebarWindow : Window
     public void DownloadLanded() { motion.Gulp(); Wake(); }
 
     public Settings Settings => settings;
+    /// <summary>Claude or Codex is pinned, but not running.</summary>
+    public bool PinnedAway => motion.Pinned is (Claude or Codex) and var i && !running[i];
 
     // ---------- settings ----------
 
@@ -179,14 +181,10 @@ sealed class SidebarWindow : Window
         if (handle != 0) { CheckFront(); UpdateHidden(); }
     }
 
-    // Bubble sizes and which items are there.
+    // Which items are there.
     void Arrange()
     {
-        for (int i = 0; i < motion.Items.Length; i++)
-        {
-            motion.Items[i].Bubble = View.Panels[i].Box;
-            motion.Items[i].Available = running[i] && settings.IsOn((ItemId)i);
-        }
+        for (int i = 0; i < motion.Items.Length; i++) motion.Items[i].Available = running[i] && settings.IsOn((ItemId)i);
         Wake();
     }
 
@@ -227,7 +225,7 @@ sealed class SidebarWindow : Window
     {
         motion.Carrying = (dragOver || dragAnywhere) && !motion.Hold;
         View.Shelf.Dropping = motion.Carrying;
-        Arrange();
+        Wake();
     }
 
     void OnDrag(object sender, DragEventArgs e)
@@ -327,7 +325,10 @@ sealed class SidebarWindow : Window
         foreground?.Watch(app);
         if (app != 0 != fullscreen) { fullscreen = app != 0; UpdateHidden(); }
         if (!fullscreen) Native.BringToTop(handle);
-        FrontChanged?.Invoke(Native.GetForegroundWindow());
+        nint now = Native.GetForegroundWindow();
+        if (now == front) return; // it only changed size
+        front = now;
+        FrontChanged?.Invoke(now);
     }
 
     void UpdateHidden()
@@ -358,13 +359,13 @@ sealed class SidebarWindow : Window
         double seconds = lastFrame == 0 ? 0 : Math.Min(0.05, Stopwatch.GetElapsedTime(lastFrame, now).TotalSeconds);
         lastFrame = now;
 
+        for (int i = 0; i < motion.Items.Length; i++) motion.Items[i].Bubble = View.Panels[i].Box;
         motion.Mouse = ReadMouse();
         motion.Frame(seconds);
         if (moving && motion.OffScreen) Arrive(Screens.Pick(Native.AllScreens(), settings.Monitor) ?? screen);
         bool fading = View.Draw(motion, side, seconds);
 
-        // a pinned item whose app isn't running comes back when it is
-        bool watch = motion.Open || motion.Pinned is Load or Claude or Codex or Music && !motion.Settings && !motion.Hidden;
+        bool watch = motion.Open || motion.Active is Load or Claude or Codex or Music;
         if (watch != watched) { watched = watch; Watched?.Invoke(watch); }
 
         // While it's open with the mouse off it, no mouse event will say when to close, so keep looking.

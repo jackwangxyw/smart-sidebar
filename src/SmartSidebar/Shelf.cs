@@ -10,9 +10,9 @@ sealed class Shelf : IDisposable
     const int MostRecent = 4;
     readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
     readonly DispatcherTimer soon = new() { Interval = TimeSpan.FromMilliseconds(400) }; // one file arriving makes several events
-    readonly List<FileSystemWatcher> watchers = [];
+    readonly Dictionary<string, FileSystemWatcher?> watchers = new(StringComparer.OrdinalIgnoreCase); // null = can't be watched, tried again when the sidebar opens
     readonly Dictionary<(string, DateTime), ImageSource?> pictures = [];
-    string[] wanted = [], folders = [], kept = []; // folders = the wanted ones that are there, being watched
+    string[] wanted = [], kept = [];
     string? newest;
     Settings? used;
     bool started, busy, again;
@@ -22,7 +22,7 @@ sealed class Shelf : IDisposable
     /// <summary>A new file is in one of the folders, finished.</summary>
     public event Action? Landed;
 
-    public Shelf() => soon.Tick += (_, _) => { soon.Stop(); Refresh(); };
+    public Shelf() => soon.Tick += (_, _) => { soon.Stop(); Update(); };
 
     public void Use(Settings s)
     {
@@ -34,31 +34,40 @@ sealed class Shelf : IDisposable
         Refresh();
     }
 
-    void Watch()
+    void Watch(string[] there)
     {
-        foreach (var w in watchers) w.Dispose();
-        watchers.Clear();
-        foreach (string folder in folders)
+        foreach (string gone in watchers.Keys.Except(there).ToList()) { watchers[gone]?.Dispose(); watchers.Remove(gone); }
+        foreach (string folder in there) if (!watchers.ContainsKey(folder)) watchers[folder] = Watcher(folder);
+    }
+
+    FileSystemWatcher? Watcher(string folder)
+    {
+        FileSystemWatcher? w = null;
+        try
         {
-            try
+            w = new(folder) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite };
+            w.Created += Later; w.Renamed += Later; w.Deleted += Later; w.Changed += Later;
+            w.Error += (_, e) =>
             {
-                var w = new FileSystemWatcher(folder) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite };
-                watchers.Add(w);
-                w.Created += Later; w.Renamed += Later; w.Deleted += Later; w.Changed += Later;
-                w.Error += (_, e) =>
-                {
-                    if (e.GetException() is not InternalBufferOverflowException) dispatcher.BeginInvoke(() => folders = []); // the drive is gone, so start over
-                    Later(w, null); // otherwise it was too much at once for it to list, so look for ourselves
-                };
-                w.EnableRaisingEvents = true;
-            }
-            catch (Exception e) when (e is IOException or ArgumentException) { folders = []; return; } // went away just now, so the next refresh tries again
+                if (e.GetException() is not InternalBufferOverflowException) dispatcher.BeginInvoke(() => { w.Dispose(); if (watchers.GetValueOrDefault(folder) == w) watchers[folder] = null; });
+                Later(w, null); // either the folder is gone, or it was too much at once for it to list, so look for ourselves
+            };
+            w.EnableRaisingEvents = true;
+            return w;
         }
+        catch (Exception e) when (e is IOException or ArgumentException) { w?.Dispose(); return null; } // it may not be opened, or went away just now
     }
 
     void Later(object sender, EventArgs? e) => dispatcher.BeginInvoke(() => { soon.Stop(); soon.Start(); });
 
-    public async void Refresh()
+    /// <summary>Looks at everything again, also at folders that weren't there or couldn't be watched.</summary>
+    public void Refresh()
+    {
+        foreach (string failed in watchers.Where(w => w.Value == null).Select(w => w.Key).ToList()) watchers.Remove(failed);
+        Update();
+    }
+
+    async void Update()
     {
         if (busy) { again = true; return; }
         busy = true;
@@ -71,7 +80,7 @@ sealed class Shelf : IDisposable
                 string[] now = [.. want.Where(Directory.Exists)]; // a USB stick or network folder can come later
                 return (now, Recent.Newest(now, MostRecent), keep.Where(p => File.Exists(p) || Directory.Exists(p)).ToArray());
             });
-            if (!now.SequenceEqual(folders)) { folders = now; started = false; Watch(); }
+            Watch(now);
             string[] show = there.Length > 0 ? there[..Math.Min(ShelfPanel.Most, there.Length)] : [.. recent];
             var files = await Task.Run(() => show.Select(Look).ToList());
             if (again) continue;
@@ -98,5 +107,5 @@ sealed class Shelf : IDisposable
         return ShelfFile.Of(path, picture);
     }
 
-    public void Dispose() { foreach (var w in watchers) w.Dispose(); }
+    public void Dispose() { foreach (var w in watchers.Values) w?.Dispose(); }
 }

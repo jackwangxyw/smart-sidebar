@@ -396,12 +396,12 @@ sealed class ShelfPanel : Panel
     /// <summary>As big as the files in it, but wide enough for the line above them.</summary>
     public static ItemSize Fit(int files, double line)
     {
-        var (columns, rows) = Grid(files);
-        return new(Math.Max(32 + 66 * columns, 40 + line), rows == 0 ? 47 : 44 + 82 * rows);
+        if (files == 0) return new(40 + line, 47);
+        return new(Math.Max(32 + 66 * Columns(files), 40 + line), 44 + 82 * Rows(files));
     }
 
-    // At most 4 in a row, and all rows about equally full.
-    static (int Columns, int Rows) Grid(int files) { int rows = (files + 3) / 4; return (rows == 0 ? 0 : (files + rows - 1) / rows, rows); }
+    static int Rows(int files) => (files + 3) / 4; // at most 4 in a row
+    static int Columns(int files) => (files + Rows(files) - 1) / Rows(files); // and all rows about equally full
 
     public bool Dropping
     {
@@ -416,10 +416,10 @@ sealed class ShelfPanel : Panel
     void Label()
     {
         title.Text = dropping ? "Drop to keep it here" : text;
-        clear.Visibility = kept && !dropping ? Visibility.Visible : Visibility.Hidden;
-        double Wide(UIElement e) { e.Measure(new(double.PositiveInfinity, double.PositiveInfinity)); return e.DesiredSize.Width; }
-        box = Fit(tiles.Count, Wide(title) + (kept && !dropping ? 14 + Wide(clear) : 0));
-        (Width, Height) = (box.W, box.H);
+        bool clears = kept && !dropping;
+        clear.Visibility = clears ? Visibility.Visible : Visibility.Hidden;
+        box = Fit(tiles.Count, Ui.Width(title.Text, 13.5, Ui.Medium) + (clears ? 14 + Ui.Width("Clear", 13.5, Ui.Regular) : 0));
+        Height = box.H; // the width follows the bubble, see SidebarView.Draw
     }
 
     /// <param name="count">How many files are kept. 0 = these are recent files.</param>
@@ -441,7 +441,7 @@ sealed class ShelfPanel : Panel
         Turned();
     }
 
-    protected override void Turned() { for (int i = 0; i < tiles.Count; i++) tiles[i].Fan(On, i, Grid(tiles.Count).Columns, true); }
+    protected override void Turned() { for (int i = 0; i < tiles.Count; i++) tiles[i].Fan(On, i, Columns(tiles.Count), true); }
 
     sealed class Tile : Canvas
     {
@@ -481,6 +481,7 @@ sealed class ShelfPanel : Panel
         /// <summary>Spread out in rows, or stacked.</summary>
         public void Fan(bool open, int i, int columns, bool animate)
         {
+            if (!open) columns = 0; // makes no difference then
             if (fanned == (open, i, columns)) return;
             fanned = (open, i, columns);
             SetZIndex(this, Most - i);

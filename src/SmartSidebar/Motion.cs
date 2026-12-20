@@ -179,9 +179,10 @@ public sealed class Motion
     {
         get
         {
-            bool moving = enterTime != null || leaveTime != null || eatTime != null || ringTime != null || gulp >= 0 || Carrying || Hold || full
+            bool rings = ringTime != null, moving = enterTime != null || leaveTime != null || eatTime != null || rings && !hidden || gulp >= 0 || Carrying || Hold || full
                 || springs.Any(s => Math.Abs(s.Target - s.X) >= 0.01 || Math.Abs(s.V) >= 0.01);
             if (moving || Showing == Alert.Done && !(now - claudeTime > 1)) return TimeSpan.Zero;
+            if (hidden && rings) return TimeSpan.FromMilliseconds(33); // only the chime
             if (Open || hidden) return null;
             return Showing is Alert.Ask or Alert.High or Alert.Out ? TimeSpan.FromMilliseconds(33) : null; // only a slow flash
         }

@@ -90,6 +90,17 @@ static class Native
         return pressed;
     }
 
+    [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(nint handle, uint milliseconds);
+
+    public static bool Runs(int process)
+    {
+        nint handle = OpenProcess(0x100000, false, process); // 0x100000 = only wait for it
+        if (handle == 0) return false;
+        bool ended = WaitForSingleObject(handle, 0) == 0;
+        CloseHandle(handle);
+        return !ended;
+    }
+
     public static Dictionary<int, (int Parent, string Name)> Processes()
     {
         nint snapshot = CreateToolhelp32Snapshot(2, 0); // 2 = processes
