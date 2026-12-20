@@ -315,6 +315,8 @@ static class Program
         On(o => o.Close()); Shows(true, "fullscreen window closed");
         New(topmost: false); On(o => o.WindowState = WindowState.Maximized); Shows(true, "window maximized");
         On(o => o.Close());
+        Win.Chord(0x5B, 0x09); Thread.Sleep(1500); Win.Chord(0x5B, 0x09); Thread.Sleep(1500); // Windows + Tab
+        Shows(true, "Task View opened and closed");
     }
 
     // ---------- virtual desktops ----------

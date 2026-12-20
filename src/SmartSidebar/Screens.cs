@@ -12,8 +12,9 @@ public sealed record Screen(string Id, bool Primary, int Left, int Top, int Righ
     public Area Area => new(Left, Top, Right, Bottom);
 }
 
-/// <summary>A visible window, in front-to-back order.</summary>
-public readonly record struct Beneath(Area Area, bool Maximized, bool ClickThrough, bool Desktop);
+/// <summary>A visible window, in front-to-back order. Overlay: clicks go through it or it can't be activated,
+/// like recording overlays and the window Windows shows while switching desktops.</summary>
+public readonly record struct Beneath(nint Window, Area Area, bool Maximized, bool Overlay, bool Desktop);
 
 public static class Screens
 {
@@ -22,16 +23,16 @@ public static class Screens
         screens.FirstOrDefault(s => s.Id == id) ?? screens.FirstOrDefault(s => s.Primary);
 
     /// <summary>
-    /// Whether the window right under the bar is a fullscreen app. A maximized window with the taskbar hidden
+    /// The fullscreen app right under the bar, or 0. A maximized window with the taskbar hidden
     /// covers the whole monitor too, so size alone doesn't decide it.
     /// </summary>
-    public static bool FullscreenUnder(Area bar, Screen screen, IEnumerable<Beneath> windows)
+    public static nint FullscreenUnder(Area bar, Screen screen, IEnumerable<Beneath> windows)
     {
         foreach (var w in windows)
         {
-            if (w.ClickThrough || !w.Area.Touches(bar)) continue; // ClickThrough: game and recording overlays
-            return !w.Desktop && !w.Maximized && w.Area.Covers(screen.Area);
+            if (w.Overlay || !w.Area.Touches(bar)) continue;
+            return !w.Desktop && !w.Maximized && w.Area.Covers(screen.Area) ? w.Window : 0;
         }
-        return false;
+        return 0;
     }
 }

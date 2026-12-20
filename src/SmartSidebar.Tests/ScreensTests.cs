@@ -11,9 +11,9 @@ public class ScreensTests
 
     // ---- fullscreen ----
     static readonly Area Bar = new(2554, 655, 2560, 785);
-    static Beneath App(int l, int t, int r, int b, bool maximized = false, bool clickThrough = false, bool desktop = false) => new(new(l, t, r, b), maximized, clickThrough, desktop);
+    static Beneath App(int l, int t, int r, int b, bool maximized = false, bool overlay = false, bool desktop = false, nint window = 1) => new(window, new(l, t, r, b), maximized, overlay, desktop);
 
-    static bool Fullscreen(params Beneath[] windows) => Screens.FullscreenUnder(Bar, A, windows);
+    static bool Fullscreen(params Beneath[] windows) => Screens.FullscreenUnder(Bar, A, windows) != 0;
 
     [Fact] public void Nothing_there() => Assert.False(Fullscreen());
     [Fact] public void Fullscreen_window() => Assert.True(Fullscreen(App(0, 0, 2560, 1440)));
@@ -24,5 +24,7 @@ public class ScreensTests
     [Fact] public void Fullscreen_on_the_other_monitor_does_not() => Assert.False(Fullscreen(App(-2560, 0, 0, 1440), App(-2560, 0, 2560, 1440, desktop: true)));
     [Fact] public void Window_in_front_of_the_fullscreen_one_brings_the_bar_back() => Assert.False(Fullscreen(App(1500, 200, 2560, 1200), App(0, 0, 2560, 1440)));
     [Fact] public void Window_elsewhere_in_front_does_not() => Assert.True(Fullscreen(App(100, 100, 900, 900), App(0, 0, 2560, 1440)));
-    [Fact] public void Click_through_overlays_are_ignored() => Assert.False(Fullscreen(App(0, 0, 2560, 1440, clickThrough: true), App(0, 0, 2560, 1400)));
+    [Fact] public void Overlays_are_ignored() => Assert.False(Fullscreen(App(0, 0, 2560, 1440, overlay: true), App(0, 0, 2560, 1400)));
+    [Fact] public void Says_which_window_it_is() => Assert.Equal(7, Screens.FullscreenUnder(Bar, A,
+        [App(0, 0, 2560, 1440, overlay: true, window: 5), App(100, 100, 900, 900, window: 6), App(0, 0, 2560, 1440, window: 7), App(0, 0, 2560, 1440, window: 8)]));
 }

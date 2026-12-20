@@ -118,8 +118,9 @@ public sealed class SidebarWindow : Window
     void CheckFront()
     {
         int middle = screen.Top + (int)((motion.Bar.Top + motion.Bar.Bottom) / 2 * screen.Scale), edge = settings.Side == Side.Right ? screen.Right - 1 : screen.Left;
-        bool now = Screens.FullscreenUnder(new(edge, middle, edge + 1, middle + 1), screen, Native.WindowsBelow(handle));
-        if (now != fullscreen) { fullscreen = now; UpdateHidden(); }
+        nint app = Screens.FullscreenUnder(new(edge, middle, edge + 1, middle + 1), screen, Native.WindowsBelow(handle));
+        foreground?.Watch(app);
+        if (app != 0 != fullscreen) { fullscreen = app != 0; UpdateHidden(); }
         if (!fullscreen) Native.BringToTop(handle);
     }
 

@@ -5,7 +5,7 @@ namespace SmartSidebar;
 
 static class Native
 {
-    public const int ToolWindow = 0x80, NoActivate = 0x08000000;
+    public const int ClickThrough = 0x20, ToolWindow = 0x80, NoActivate = 0x08000000;
     public const int DisplayChange = 0x7E, MouseActivate = 0x21, MouseActivateNo = 3;
     const int ExStyle = -20;
 
@@ -79,7 +79,7 @@ static class Native
             if (DwmGetWindowAttribute(w, 14, out int cloaked, 4) == 0 && cloaked != 0) continue; // on another virtual desktop
             var name = new char[16];
             string cls = new(name, 0, GetClassNameW(w, name, name.Length));
-            yield return new(rect.Area, IsZoomed(w), (GetWindowLongPtrW(w, ExStyle) & 0x20) != 0, cls is "Progman" or "WorkerW");
+            yield return new(w, rect.Area, IsZoomed(w), (GetWindowLongPtrW(w, ExStyle) & (ClickThrough | NoActivate)) != 0, cls is "Progman" or "WorkerW");
         }
     }
 
