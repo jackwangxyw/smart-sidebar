@@ -1,0 +1,7 @@
+<Project>
+  <!-- Build output stays out of the repo: OneDrive would sync it and lock files mid-build. -->
+  <PropertyGroup>
+    <ArtifactsPath>$(LOCALAPPDATA)\SmartSidebar\build</ArtifactsPath>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>
