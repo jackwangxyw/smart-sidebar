@@ -6,7 +6,8 @@ namespace SmartSidebar.Tests;
 // motion.json holds what the mockup did, frame by frame, for the same mouse path.
 public class MotionTests
 {
-    record Trace(string Name, double Up, double Height, double Fps, int HideAt, double[][] Sizes, double[][] Mouse, double[][] Frames);
+    record Act(int I, string What, string Arg);
+    record Trace(string Name, double Up, double Height, double Fps, int HideAt, Act[] Acts, double[][] Sizes, double[][] Mouse, double[][] Frames);
 
     static readonly Trace[] Traces = JsonSerializer.Deserialize<Trace[]>(
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "golden", "motion.json")), JsonSerializerOptions.Web)!;
@@ -22,21 +23,48 @@ public class MotionTests
         var t = Traces.Single(x => x.Name == name);
         var m = new Motion([.. t.Sizes.Select(s => new ItemSize(s[0], s[1]))], t.Height, t.Up);
         string[] what = ["strip width", "strip top", "strip bottom", "bubble width", "bubble top", "bubble bottom", "gear curve",
-            "first icon y", "last icon y", "icon fade", "icon size", "open", "hovered"];
+            "first icon y", "last icon y", "icon fade", "icon size", "open", "active item", "inset", "big music", "corner radius", "hop", "settings fade", "gear y",
+            "pocket", "settings", "left side", "pill track", "pill fill", "pill u", "pill thickness", "pill top", "pill length", "fill top", "fill length", "rect count",
+            .. Enumerable.Range(0, 9).Select(k => $"rect {k / 3} {"abw"[k % 3]}")];
         var bounds = new Bounds();
+        m.RingSeconds = 1.99;
+        bool left = false, flip = false; double timer = 600;
         for (int i = 0; i < t.Frames.Length; i++)
         {
             m.Mouse = t.Mouse[i][0] == 1 ? new(t.Mouse[i][1], t.Mouse[i][2]) : null;
+            foreach (var act in t.Acts.Where(a => a.I == i + 1))
+                switch (act.What)
+                {
+                    case "pin": m.Click(int.Parse(act.Arg)); break;
+                    case "run": m.Items[int.Parse(act.Arg)].Available ^= true; break;
+                    case "big": m.BigMusic = !m.BigMusic; m.Items[0].Bubble = m.BigMusic ? new(276, 402) : new(219, 94); break;
+                    case "settings": m.Settings = !m.Settings; break;
+                    case "flip": m.Hidden = flip = true; break;
+                    case "signal": if (act.Arg == "timer") m.Ring(); else m.Raise(Enum.Parse<Alert>(act.Arg, true)); break;
+                    case "seen": m.ClearClaude(); break;
+                    case "timer": m.TimerRunning = act.Arg == "1"; timer = 600; break;
+                    case "carry": m.Carrying = act.Arg == "1"; break;
+                    case "drop": m.Drop(); break;
+                    case "gulp": m.Gulp(); break;
+                    default: throw new InvalidOperationException(act.What);
+                }
             if (i + 1 == t.HideAt) m.Hidden = true;
             m.Frame(1 / t.Fps);
-            if (m.Hidden && m.OffScreen) m.Hidden = false;
+            if (m.Hidden && m.OffScreen) { m.Hidden = false; left ^= flip; }
+            if (m.TimerRunning) timer -= 1 / t.Fps;
+            m.TimerLeft = timer / 600;
+            var pill = m.Pill();
+            var body = m.Body();
+            double[] got = [m.StripW.X, m.Top.X, m.Bottom.X, m.BubbleW.X, m.BubbleTop.X, m.BubbleBottom.X, m.GearCurve.X,
+                m.Items[0].Y.X, m.Items[^1].Y.X, m.Items[3].Show.X, m.Items[3].Size.X, m.Open ? 1 : 0, m.Active ?? -1,
+                m.Inset.X, m.Grow.X, m.Round.X, m.HopHeight, m.SettingsFade.X, m.GearY, m.Pocket ? 1 : 0, m.Settings ? 1 : 0, left ? 1 : 0,
+                pill.TrackOpacity, pill.DrainOpacity, pill.U, pill.Thick, pill.Top, pill.Length, pill.DrainTop, pill.DrainLength,
+                body.Count, .. body.SelectMany(r => new[] { r.A, r.B, r.W })];
+            for (int k = 0; k < got.Length; k++)
+                Assert.True(Math.Abs(got[k] - t.Frames[i][k]) < 2e-4, $"frame {i}: {what[k]} should be {t.Frames[i][k]}, is {got[k]}");
             m.Outline(u => u, bounds);
             Assert.True(bounds.Top >= m.Extent.Top && bounds.Bottom <= m.Extent.Bottom && bounds.Reach <= Motion.Reach,
                 $"frame {i}: the body spans {bounds.Top}..{bounds.Bottom} reaching {bounds.Reach}, the window {m.Extent} reaching {Motion.Reach}");
-            double[] got = [m.StripW.X, m.Top.X, m.Bottom.X, m.BubbleW.X, m.BubbleTop.X, m.BubbleBottom.X, m.GearCurve.X,
-                m.Items[0].Y.X, m.Items[^1].Y.X, m.Items[3].Show.X, m.Items[3].Size.X, m.Open ? 1 : 0, m.Hover ?? -1];
-            for (int k = 0; k < got.Length; k++)
-                Assert.True(Math.Abs(got[k] - t.Frames[i][k]) < 1e-4, $"frame {i}: {what[k]} should be {t.Frames[i][k]}, is {got[k]}");
         }
     }
 
@@ -172,6 +200,113 @@ public class MotionTests
                 var e = Start(height, up).Extent;
                 Assert.True(e.Top >= 0 && e.Bottom <= height && e.Bottom > e.Top, $"{height} {up}: {e}");
             }
+    }
+
+    // The mockup lets a new alert replace the old one. The app doesn't: the timer goes first, then the Claude alert comes back.
+    [Theory, InlineData(true), InlineData(false)]
+    public void Ringing_timer_goes_first_and_the_Claude_alert_comes_back(bool claudeFirst)
+    {
+        var m = Start();
+        if (claudeFirst) { m.Raise(Alert.Done); Run(m, 1, null); m.Ring(); } else { m.Ring(); Run(m, 1, null); m.Raise(Alert.Done); }
+        Run(m, 1, null);
+        Assert.Equal(Alert.Timer, m.Showing);
+        double waited = 0;
+        for (; m.Showing == Alert.Timer && waited < 20; waited += 0.01) Run(m, 0.01, null);
+        Assert.InRange(waited, 13, 17);
+        Assert.Equal(Alert.Done, m.Showing);
+        Assert.True(m.Pill().DrainLength < m.Pill().Length); // and starts its fill over, since nobody saw it
+        Run(m, 2, null);
+        Assert.Equal(m.Pill().Length, m.Pill().DrainLength);
+        Assert.True(m.Settled);
+    }
+
+    [Fact]
+    public void Hovering_stops_the_timer_but_keeps_the_Claude_alert_for_later()
+    {
+        var m = Start();
+        m.Raise(Alert.Ask); m.Ring();
+        Run(m, 1, null);
+        Run(m, 1, new(1, 720));
+        Assert.Equal((true, 5, Alert.Ask), (m.Open, m.Hover, m.Showing));
+        Run(m, 1, null);
+        Run(m, 1, new(1, 720));
+        Assert.Equal((true, 1, Alert.None), (m.Open, m.Hover, m.Showing));
+    }
+
+    [Fact]
+    public void Going_to_Claude_clears_its_alert_but_not_the_timer()
+    {
+        var m = Start();
+        m.Raise(Alert.Ask); m.Ring(); m.ClearClaude();
+        Run(m, 1, null);
+        Assert.Equal(Alert.Timer, m.Showing);
+        Run(m, 16, null);
+        Assert.Equal(Alert.None, m.Showing);
+        m.Raise(Alert.Done); m.ClearUsage();
+        Assert.Equal(Alert.Done, m.Showing); // a limit reset only clears the limit warnings
+        m.Raise(Alert.High); m.ClearUsage();
+        Assert.Equal(Alert.None, m.Showing);
+    }
+
+    [Fact]
+    public void Ring_time_zero_rings_until_hovered()
+    {
+        var m = Start();
+        m.RingSeconds = 0; m.Ring();
+        Run(m, 300, null);
+        Assert.Equal(Alert.Timer, m.Showing);
+        Run(m, 1, new(1, 720));
+        Assert.Equal(Alert.None, m.Showing);
+    }
+
+    [Fact]
+    public void Draws_only_as_often_as_something_changes()
+    {
+        var m = Start();
+        Assert.Null(m.NextFrame);
+        m.TimerRunning = true;
+        Run(m, 3, null);
+        Assert.Equal(TimeSpan.FromMilliseconds(500), m.NextFrame);
+        m.Raise(Alert.High);
+        Run(m, 3, null);
+        Assert.Equal(TimeSpan.FromMilliseconds(33), m.NextFrame);
+        m.ClearClaude(); m.TimerRunning = false;
+        Run(m, 3, null);
+        Assert.Null(m.NextFrame);
+        m.Carrying = true;
+        Assert.Equal(TimeSpan.Zero, m.NextFrame);
+    }
+
+    [Fact]
+    public void Nothing_reacts_to_a_file_when_the_shelf_is_off()
+    {
+        var m = Start();
+        m.Items[4].Available = false; m.Carrying = true;
+        Run(m, 1, new(30, 720));
+        Assert.Equal((false, 6.0), (m.Pocket, Math.Round(m.StripW.X, 2)));
+    }
+
+    [Fact]
+    public void Every_panel_fits_in_the_window()
+    {
+        foreach (double height in new double[] { 800, 1080, 1440, 1600 })
+            foreach (double up in new[] { 0.08, 0.5, 0.92 })
+                foreach (int what in Enumerable.Range(-2, 8))
+                {
+                    var m = Start(height, up);
+                    if (what == -2) m.Settings = true;
+                    if (what == -1) { m.Carrying = true; }
+                    if (what == 0) { m.BigMusic = true; m.Items[0].Bubble = new(276, 402); }
+                    if (what >= 0) { Run(m, 1, new(1, (m.Bar.Top + m.Bar.Bottom) / 2)); m.Click(what); }
+                    var (top, bottom) = m.Extent;
+                    var place = what >= 0 ? new MousePoint(30, m.Items[what].Y.Target) : new MousePoint(6, (m.Bar.Top + m.Bar.Bottom) / 2);
+                    for (int i = 0; i < 300; i++)
+                    {
+                        m.Mouse = place; m.Frame(1.0 / 144);
+                        var b = new Bounds(); m.Outline(u => u, b);
+                        Assert.True(b.Top >= top && b.Bottom <= bottom && b.Reach <= Motion.Reach, $"{height} {up} panel {what}: {b.Top} to {b.Bottom}, {b.Reach} wide, window {top} to {bottom}");
+                    }
+                }
     }
 
     static readonly IEqualityComparer<(double, double, double)> Near = EqualityComparer<(double, double, double)>.Create(

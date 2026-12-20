@@ -2,7 +2,7 @@
 const fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), { spawn } = require('child_process');
 const mockup = path.join(__dirname, '../../../mockup'), chrome = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const trace = fs.readFileSync(path.join(__dirname, 'trace-motion.js'), 'utf8').replace(/^\/\/.*\n/gm, '').trim();
-const runner = `<script>addEventListener('load', async () => { const r = (${trace})(); await fetch('/done', { method: 'POST', body: JSON.stringify(r) }); });</script>`;
+const runner = `<script>addEventListener('load', async () => { try { var r = (${trace})(); } catch (e) { r = { error: e.stack }; } await fetch('/done', { method: 'POST', body: JSON.stringify(r) }); });</script>`;
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'smart-sidebar-chrome-'));
 let browser;
 const server = http.createServer((q, a) => {
@@ -11,7 +11,7 @@ const server = http.createServer((q, a) => {
     q.on('data', d => parts.push(d)).on('end', () => {
       const body = Buffer.concat(parts).toString(); a.end();
       fs.writeFileSync(path.join(__dirname, 'motion.json'), body);
-      for (const t of JSON.parse(body)) console.log(`${t.name}: ${t.frames.length} frames, opened ${t.frames.some(f => f[11])}`);
+      const result = JSON.parse(body); if (result.error) console.log(result.error); else for (const t of result) console.log(`${t.name}: ${t.frames.length} frames, opened ${t.frames.some(f => f[11])}, items ${[...new Set(t.frames.map(f => f[12]))]}`);
       browser.on('exit', () => { server.close(); fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
       browser.kill();
     });
