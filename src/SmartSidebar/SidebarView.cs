@@ -125,16 +125,17 @@ sealed class SidebarView : Canvas
 
         double edge = m.ContentEdge;
         Music.Grow(Math.Clamp(Math.Min(m.Grow.X, (m.BubbleBottom.X - m.BubbleTop.X - 94) / 308), 0, 1)); // so the cover can't outgrow the bubble
-        void Show(Panel p, bool on, double under = 0) =>
-            fading |= p.Show(on, right ? width - edge : edge - p.Box.W, m.BubbleTop.X, under, seconds);
+        void Show(Panel p, bool on, double w, double under = 0) =>
+            fading |= p.Show(on, right ? width - edge : edge - w, m.BubbleTop.X, under, seconds);
         for (int i = 0; i < Panels.Length; i++)
         {
             double w = Panels[i].Box.W;
-            Show(Panels[i], m.Active == i && m.BubbleW.X - m.Inset.X > w * 0.8, m.Inset.X - (edge - w));
+            if (Panels[i] == Shelf) w = Shelf.Width = Shelf.On ? Math.Clamp(edge - m.Inset.X, 1, w) : w; // it changes size with its files, so while it's open it takes the room there is so far
+            Show(Panels[i], m.Active == i && m.BubbleW.X - m.Inset.X > w * 0.8, w, m.Inset.X - (edge - w));
             Icons[i].Place(m.Items[i], right ? width - Motion.Strip : 0);
         }
-        Show(Pocket, m.Pocket && m.BubbleW.X > Pocket.Box.W * 0.6);
-        Show(Settings, m.Settings && !m.Hidden && m.BubbleW.X > Settings.Box.W * 0.7);
+        Show(Pocket, m.Pocket && m.BubbleW.X > Pocket.Box.W * 0.6, Pocket.Box.W);
+        Show(Settings, m.Settings && !m.Hidden && m.BubbleW.X > Settings.Box.W * 0.7, Settings.Box.W);
 
         double scale = Math.Max(0, m.GearCurve.X);
         gear.Visibility = scale < 0.02 ? Visibility.Hidden : Visibility.Visible;

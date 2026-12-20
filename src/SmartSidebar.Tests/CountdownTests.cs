@@ -74,4 +74,18 @@ public sealed class CountdownTests
         t.Toggle(); t.Scroll(-3);
         Assert.Equal(7195, t.Left);
     }
+
+    [Fact]
+    public void A_touchpads_tiny_steps_add_up_to_whole_minutes()
+    {
+        var t = new Countdown(() => 0);
+        for (int i = 0; i < 10; i++) t.Scroll(0.125);
+        Assert.Equal(13 * 60, t.Left);
+        t.Scroll(-0.5); // the other way starts from nothing
+        Assert.Equal(13 * 60, t.Left);
+        t.Scroll(-0.5);
+        Assert.Equal(12 * 60, t.Left);
+        t.Scroll(2);
+        Assert.Equal(14 * 60, t.Left);
+    }
 }

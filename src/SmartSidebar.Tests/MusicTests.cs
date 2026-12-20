@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows.Media;
 
 namespace SmartSidebar.Tests;
@@ -127,4 +128,13 @@ public sealed class MusicTests
 
     [Fact]
     public void Nothing_to_look_at() => Assert.True(Light(Cover.Accent([])) > 0.7);
+
+    [Fact]
+    public void A_cover_that_cant_be_read_is_no_cover()
+    {
+        Assert.Null(Cover.Read(new MemoryStream([1, 2, 3])));
+        Assert.Null(Cover.Read(new MemoryStream()));
+        Assert.Null(Cover.Read(new MemoryStream([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]))); // stops after the start of a PNG
+        Assert.Null(Cover.Read(new MemoryStream([0xff, 0xd8, 0xff, 0xe0, 0, 16]))); // and of a JPEG
+    }
 }

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows.Automation;
 using System.Windows.Threading;
 using Windows.Media.Control;
@@ -76,28 +77,25 @@ sealed class AppleMusic
         var from = session!;
         GlobalSystemMediaTransportControlsSessionMediaProperties about;
         (System.Windows.Media.ImageSource, System.Windows.Media.Color Accent)? cover = null;
-        try
-        {
-            about = await from.TryGetMediaPropertiesAsync();
-            if (about.Thumbnail != null)
-            {
-                using var stream = await about.Thumbnail.OpenReadAsync();
-                var bytes = new MemoryStream();
-                await stream.AsStreamForRead().CopyToAsync(bytes);
-                bytes.Position = 0;
-                if (bytes.Length > 0) cover = await Task.Run(() => Cover.Read(bytes));
-            }
-        }
-        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or FileFormatException or NotSupportedException)
-        {
-            return; // Apple Music closed or went on to the next track in the middle of this, and says so with another event
-        }
+        try { about = await from.TryGetMediaPropertiesAsync(); }
+        catch (COMException) { return; } // Apple Music closed or went on to the next track in the middle of this, and says so with another event
+        try { if (about.Thumbnail != null) cover = await ReadCover(about.Thumbnail); }
+        catch (COMException) { } // the song matters more than its cover
         if (mine != reading || from != session) return;
         var time = from.GetTimelineProperties();
         var (artist, _) = Split(about.Artist);
         var track = about.Title.Length == 0 ? null : new Track(about.Title, artist, time.EndTime.TotalSeconds, cover?.Item1, cover?.Accent ?? Cover.Accent([]));
         player.Change(track, time.Position.TotalSeconds, Age(time));
         Changed?.Invoke();
+    }
+
+    static async Task<(System.Windows.Media.ImageSource, System.Windows.Media.Color)?> ReadCover(Windows.Storage.Streams.IRandomAccessStreamReference from)
+    {
+        using var stream = await from.OpenReadAsync();
+        var bytes = new MemoryStream();
+        await stream.AsStreamForRead().CopyToAsync(bytes);
+        bytes.Position = 0;
+        return await Task.Run(() => Cover.Read(bytes));
     }
 
     static double Age(GlobalSystemMediaTransportControlsSessionTimelineProperties time) => Math.Clamp((DateTimeOffset.Now - time.LastUpdatedTime).TotalSeconds, 0, 24 * 3600);
@@ -111,8 +109,21 @@ sealed class AppleMusic
         if (player.Track is { } t && time.EndTime.TotalSeconds is > 0 and var length && length != t.Length) { player.Track = t with { Length = length }; Changed?.Invoke(); }
     }
 
-    public void PlayPause() { player.Playing = !player.Playing; Changed?.Invoke(); _ = session?.TryTogglePlayPauseAsync(); }
-    public void Skip(int way) => _ = way > 0 ? session?.TrySkipNextAsync() : session?.TrySkipPreviousAsync();
+    /// <summary>The button changes right away, and back if Apple Music doesn't do it.</summary>
+    public async void PlayPause()
+    {
+        player.Playing = !player.Playing;
+        Changed?.Invoke();
+        if (session is { } s && !await Did(s.TryTogglePlayPauseAsync)) ReadPlayback();
+    }
+
+    public void Skip(int way) { if (session is { } s) _ = Did(way > 0 ? s.TrySkipNextAsync : s.TrySkipPreviousAsync); }
+
+    static async Task<bool> Did(Func<Windows.Foundation.IAsyncOperation<bool>> command)
+    {
+        try { return await command(); }
+        catch (COMException) { return false; } // it's closing or hangs
+    }
 
     /// <summary>While one jump is under way only the newest one waits, so fast scrolling can't pile up.</summary>
     public async void Seek(double seconds)
@@ -138,7 +149,7 @@ sealed class AppleMusic
                     range.SetValue(Math.Clamp(to, range.Current.Minimum, range.Current.Maximum));
                     return;
                 }
-                catch (Exception e) when (e is ElementNotAvailableException or ElementNotEnabledException) { } // Apple Music is closing, or between two tracks
+                catch (Exception e) when (e is ElementNotAvailableException or ElementNotEnabledException or COMException) { } // Apple Music is closing, or between two tracks
             }
     }
 }

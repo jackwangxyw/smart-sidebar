@@ -69,6 +69,27 @@ static class Native
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageNameW(nint process, uint flags, char[] path, ref int length);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(nint handle);
 
+    [StructLayout(LayoutKind.Sequential)] struct InputInfo { public int Size; public uint Time; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref InputInfo info);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] public static extern bool IsWindow(nint window);
+
+    /// <summary>When the mouse or keyboard was last used, in Windows' own milliseconds.</summary>
+    public static uint LastInput()
+    {
+        var info = new InputInfo { Size = Marshal.SizeOf<InputInfo>() };
+        GetLastInputInfo(ref info);
+        return info.Time;
+    }
+
+    /// <summary>A mouse button went down since the last call.</summary>
+    public static bool ButtonPressed()
+    {
+        bool pressed = false;
+        foreach (int button in new[] { 1, 2, 4, 5, 6 }) pressed |= (GetAsyncKeyState(button) & 1) != 0;
+        return pressed;
+    }
+
     public static Dictionary<int, (int Parent, string Name)> Processes()
     {
         nint snapshot = CreateToolhelp32Snapshot(2, 0); // 2 = processes

@@ -10,10 +10,16 @@ static class Recent
 
     public static List<string> Newest(IEnumerable<string> folders, int count) =>
         [.. folders.Distinct(StringComparer.OrdinalIgnoreCase).Where(Directory.Exists)
-            .SelectMany(f => new DirectoryInfo(f).EnumerateFiles("*", TopLevel))
+            .SelectMany(In)
             .Where(f => !Unfinished.Contains(f.Extension) && !f.Name.StartsWith("~$") && f.Length > 0)
             .OrderByDescending(Arrived)
             .Where(Finished).Take(count).Select(f => f.FullName)];
+
+    static FileInfo[] In(string folder)
+    {
+        try { return new DirectoryInfo(folder).GetFiles("*", TopLevel); }
+        catch (IOException) { return []; } // a drive that was pulled out just now
+    }
 
     // A file that was moved here keeps its old change date, one that was downloaded slowly its old creation date.
     public static DateTime Arrived(FileInfo f) => f.CreationTimeUtc > f.LastWriteTimeUtc ? f.CreationTimeUtc : f.LastWriteTimeUtc;

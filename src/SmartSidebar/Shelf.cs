@@ -7,12 +7,12 @@ namespace SmartSidebar;
 /// <summary>Keeps the shelf up to date: the files on it, or the newest ones from the watched folders while it's empty.</summary>
 sealed class Shelf : IDisposable
 {
-    const int Shown = 4;
+    const int MostRecent = 4;
     readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
     readonly DispatcherTimer soon = new() { Interval = TimeSpan.FromMilliseconds(400) }; // one file arriving makes several events
     readonly List<FileSystemWatcher> watchers = [];
     readonly Dictionary<(string, DateTime), ImageSource?> pictures = [];
-    string[] folders = [], kept = [];
+    string[] wanted = [], folders = [], kept = []; // folders = the wanted ones that are there, being watched
     string? newest;
     Settings? used;
     bool started, busy, again;
@@ -29,9 +29,8 @@ sealed class Shelf : IDisposable
         if (used is { } u && (u.Shelf, u.Folders, u.Downloads, u.Screenshots) == (s.Shelf, s.Folders, s.Downloads, s.Screenshots)) return;
         used = s;
         kept = s.Shelf ?? [];
-        string?[] wanted = [s.Downloads ? Files.Downloads : null, s.Screenshots ? Files.Screenshots : null, .. s.Folders ?? []];
-        string[] now = [.. wanted.OfType<string>().Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase)];
-        if (!now.SequenceEqual(folders)) { folders = now; started = false; Watch(); }
+        string?[] all = [s.Downloads ? Files.Downloads : null, s.Screenshots ? Files.Screenshots : null, .. s.Folders ?? []];
+        wanted = [.. all.OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)];
         Refresh();
     }
 
@@ -41,11 +40,19 @@ sealed class Shelf : IDisposable
         watchers.Clear();
         foreach (string folder in folders)
         {
-            var w = new FileSystemWatcher(folder) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite };
-            w.Created += Later; w.Renamed += Later; w.Deleted += Later; w.Changed += Later;
-            w.Error += (_, _) => Later(w, null); // too much at once for it to list, so look for ourselves
-            w.EnableRaisingEvents = true;
-            watchers.Add(w);
+            try
+            {
+                var w = new FileSystemWatcher(folder) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite };
+                watchers.Add(w);
+                w.Created += Later; w.Renamed += Later; w.Deleted += Later; w.Changed += Later;
+                w.Error += (_, e) =>
+                {
+                    if (e.GetException() is not InternalBufferOverflowException) dispatcher.BeginInvoke(() => folders = []); // the drive is gone, so start over
+                    Later(w, null); // otherwise it was too much at once for it to list, so look for ourselves
+                };
+                w.EnableRaisingEvents = true;
+            }
+            catch (Exception e) when (e is IOException or ArgumentException) { folders = []; return; } // went away just now, so the next refresh tries again
         }
     }
 
@@ -58,9 +65,14 @@ sealed class Shelf : IDisposable
         do
         {
             again = false;
-            var (from, keep) = (folders, kept);
-            var (recent, there) = await Task.Run(() => (Recent.Newest(from, Shown), keep.Where(p => File.Exists(p) || Directory.Exists(p)).ToArray()));
-            string[] show = there.Length > 0 ? there[..Math.Min(Shown, there.Length)] : [.. recent];
+            var (want, keep) = (wanted, kept);
+            var (now, recent, there) = await Task.Run(() =>
+            {
+                string[] now = [.. want.Where(Directory.Exists)]; // a USB stick or network folder can come later
+                return (now, Recent.Newest(now, MostRecent), keep.Where(p => File.Exists(p) || Directory.Exists(p)).ToArray());
+            });
+            if (!now.SequenceEqual(folders)) { folders = now; started = false; Watch(); }
+            string[] show = there.Length > 0 ? there[..Math.Min(ShelfPanel.Most, there.Length)] : [.. recent];
             var files = await Task.Run(() => show.Select(Look).ToList());
             if (again) continue;
             Changed?.Invoke(files, there.Length);

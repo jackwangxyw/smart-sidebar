@@ -122,10 +122,16 @@ public sealed class ClaudeTests
         Assert.Equal(1, Pick(@"C:\code\Smart", code)); // only part of a name: no match, so the frontmost
         Assert.Equal(2, Pick(@"C:\code\B", "x - A - Visual Studio Code", "b - Visual Studio Code")); // Windows doesn't care about case
         Assert.Equal(1, Pick("", "one", "two"));
+        string[] more = ["x - A - Visual Studio Code", "Motion.cs - Isotone (Workspace) - Visual Studio Code", "main.py - robot [SSH: pit] - Visual Studio Code", "robot [WSL: Ubuntu] - Visual Studio Code"];
+        Assert.Equal(2, Pick(@"C:\code\Isotone", more));
+        Assert.Equal(3, Pick("/home/me/robot", more));
+        Assert.Equal(1, Pick(@"C:\code\SSH", more));
     }
 
     [Theory]
     [InlineData("Claude - Google Chrome", true), InlineData("Fixing a hinge - Claude - Google Chrome", true), InlineData("New chat - Claude \u2014 Mozilla Firefox", true), InlineData("Claude", true)]
+    [InlineData("Claude - Personal - Microsoft\u200b Edge", true), InlineData("Fixing a hinge - Claude and 3 more pages - Profile 1 - Microsoft\u200b Edge", true), InlineData("Claude and 1 more page - Personal - Microsoft Edge", true), InlineData("Claude - [InPrivate] - Microsoft\u200b Edge", true)]
+    [InlineData("Claude - Google Docs - Google Chrome", false), InlineData("Claude and 3 more pages of notes - Personal - Microsoft\u200b Edge", false), InlineData("Claude - Google Docs - Personal - Microsoft\u200b Edge", false)]
     [InlineData("Claude Monet - Wikipedia - Google Chrome", false), InlineData("Who is Claude? - Google Search - Google Chrome", false), InlineData("", false)]
     public void Claude_in_a_browser_tab(string title, bool claude) => Assert.Equal(claude, ClaudeWindow.IsClaudeTab(title));
 }

@@ -283,6 +283,70 @@ public class MotionTests
         Assert.Equal(Alert.None, m.Showing);
     }
 
+    [Theory, InlineData(0.0), InlineData(15.0)]
+    public void Nothing_hops_over_a_fullscreen_app(double ringSeconds)
+    {
+        var m = Start();
+        m.RingSeconds = ringSeconds; m.Hidden = true;
+        Run(m, 2, null);
+        m.Ring();
+        for (int i = 0; i < 1000; i++)
+        {
+            m.Frame(0.01);
+            var b = new Bounds(); m.Outline(u => u, b);
+            Assert.True(b.Reach < 1.5, $"{b.Reach} wide");
+        }
+        Run(m, 10, null);
+        Assert.NotEqual(TimeSpan.Zero, m.NextFrame); // quiet after a while, also when only hovering stops it
+        m.Hidden = false;
+        Run(m, 1, null);
+        Assert.Equal(ringSeconds == 0 ? Alert.Timer : Alert.None, m.Showing); // nobody could hover, so now it asks again
+        Run(m, 1, new(1, 720));
+        Assert.Equal(Alert.None, m.Showing);
+    }
+
+    [Fact]
+    public void The_mouse_stops_the_timer_in_the_settings()
+    {
+        var m = Start();
+        m.RingSeconds = 0; m.Settings = true;
+        Run(m, 2, new(150, 720));
+        m.Ring();
+        Run(m, 1, new(150, 720));
+        Assert.Equal(Alert.Timer, m.Showing); // it was there before, so that says nothing
+        double shove = 0;
+        for (int i = 0; i < 100; i++) { Run(m, 0.01, new(150, 720)); shove = Math.Max(shove, m.ContentEdge - m.BubbleW.X); }
+        Assert.InRange(shove, 3, 20); // it can be seen
+        Run(m, 0.1, new(600, 720));
+        Assert.Equal(Alert.Timer, m.Showing);
+        Run(m, 0.1, new(160, 730));
+        Assert.Equal(Alert.None, m.Showing);
+    }
+
+    [Fact]
+    public void A_pinned_item_that_isnt_there_is_no_different_from_none()
+    {
+        var m = Start(); var plain = Start();
+        m.Click(1); m.Items[1].Available = plain.Items[1].Available = false;
+        void Same(double seconds, MousePoint? mouse)
+        {
+            for (int i = 0; i < seconds * 144; i++)
+            {
+                m.Mouse = plain.Mouse = mouse; m.Frame(1.0 / 144); plain.Frame(1.0 / 144);
+                var (a, b) = (new Bounds(), new Bounds()); m.Outline(u => u, a); plain.Outline(u => u, b);
+                Assert.Equal((b.Top, b.Bottom, b.Reach), (a.Top, a.Bottom, a.Reach));
+            }
+        }
+        Same(1, null);
+        m.Ring(); plain.Ring(); Same(2, null); // hops
+        Same(1, new(1, 720)); Same(2, null);
+        m.Carrying = plain.Carrying = true; Same(1, new(120, 720)); // leans toward a file
+        Same(1, new(10, 720));
+        m.Carrying = plain.Carrying = false; Same(2, null);
+        m.Items[1].Available = true; Run(m, 2, null);
+        Assert.Equal(1, m.Active); // back when the app is
+    }
+
     [Fact]
     public void Draws_only_as_often_as_something_changes()
     {

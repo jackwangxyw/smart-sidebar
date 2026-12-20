@@ -14,21 +14,16 @@ sealed class Load
     [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern uint PdhAddEnglishCounterW(nint query, string path, nint data, out nint counter);
     [DllImport("pdh.dll")] static extern uint PdhCollectQueryData(nint query);
     [DllImport("pdh.dll")] static extern uint PdhGetFormattedCounterArrayW(nint counter, uint format, ref int bytes, out int count, nint items);
-    const uint AsDouble = 0x200, MoreData = 0x800007D2, NoData = 0x800007D5, NoInstance = 0x800007D1, BadData = 0xC0000BC6, NoObject = 0xC0000BB8;
+    const uint AsDouble = 0x200, MoreData = 0x800007D2, NoData = 0x800007D5, NoInstance = 0x800007D1, BadData = 0xC0000BC6;
 
-    readonly nint query, gpu;
+    readonly nint query, gpu; // gpu 0 = this PC can't count it: no driver that does, or broken counters
     long idle, kernel, user;
 
     public Load()
     {
-        Check(PdhOpenQueryW(null, 0, out query));
-        uint added = PdhAddEnglishCounterW(query, @"\GPU Engine(*)\Utilization Percentage", 0, out gpu);
-        if (added == NoObject) gpu = 0; // a PC without a GPU driver that counts
-        else Check(added);
+        if (PdhOpenQueryW(null, 0, out query) != 0 || PdhAddEnglishCounterW(query, @"\GPU Engine(*)\Utilization Percentage", 0, out gpu) != 0) gpu = 0;
         Begin();
     }
-
-    static void Check(uint result) { if (result != 0) throw new Win32Exception((int)result, $"Windows' performance counters failed with 0x{result:X8}"); }
 
     /// <summary>The numbers are averages since this, or since the last <see cref="Read"/>.</summary>
     public void Begin()
@@ -37,28 +32,29 @@ sealed class Load
         PdhCollectQueryData(query); // says "no data" when no program uses the GPU, which Read turns into 0
     }
 
-    public (double Cpu, double Ram, double Gpu) Read()
+    /// <returns>Gpu is null when it can't be counted.</returns>
+    public (double Cpu, double Ram, double? Gpu) Read()
     {
         var (i, k, u) = (idle, kernel, user);
         Begin();
         var memory = new MemoryStatus { Size = Marshal.SizeOf<MemoryStatus>() };
         if (!GlobalMemoryStatusEx(ref memory)) throw new Win32Exception();
-        return (Busy(idle - i, kernel - k, user - u), memory.Percent, gpu == 0 ? 0 : BusiestEngine(Counters()));
+        return (Busy(idle - i, kernel - k, user - u), memory.Percent, gpu != 0 && Counters() is { } all ? BusiestEngine(all) : null);
     }
 
-    List<(string, double)> Counters()
+    List<(string, double)>? Counters()
     {
         var all = new List<(string, double)>();
         int bytes = 0;
         uint result = PdhGetFormattedCounterArrayW(gpu, AsDouble, ref bytes, out _, 0);
         if (result is NoData or NoInstance or BadData or 0) return all;
-        if (result != MoreData) Check(result);
+        if (result != MoreData) return null;
         nint buffer = Marshal.AllocHGlobal(bytes);
         try
         {
             result = PdhGetFormattedCounterArrayW(gpu, AsDouble, ref bytes, out int count, buffer);
             if (result is NoData or NoInstance or BadData) return all;
-            Check(result);
+            if (result != 0) return null;
             int size = Marshal.SizeOf<CounterItem>();
             for (int n = 0; n < count; n++)
             {

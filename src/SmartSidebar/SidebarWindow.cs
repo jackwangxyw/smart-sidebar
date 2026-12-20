@@ -118,7 +118,8 @@ sealed class SidebarWindow : Window
         Arrange();
     }
 
-    public void ShowLoad(double cpu, double ram, double gpu)
+    /// <param name="gpu">Null when this PC can't tell.</param>
+    public void ShowLoad(double cpu, double ram, double? gpu)
     {
         View.Load.Show(cpu, ram, gpu);
         View.Icons[Load].Percent = cpu;
@@ -130,6 +131,7 @@ sealed class SidebarWindow : Window
     {
         View.Shelf.Show(files, kept);
         View.Icons[ShelfItem].Caption = kept > 0 ? $"{kept}" : "Shelf";
+        Arrange();
     }
 
     /// <summary>Claude finished or wants something.</summary>
@@ -216,7 +218,7 @@ sealed class SidebarWindow : Window
     void Wheel(double notches)
     {
         if (motion.Active == Music) View.Music.Wheel(notches);
-        if (motion.Active == TimerItem) { timer.Scroll(Math.Sign(notches)); TimerChanged(); }
+        if (motion.Active == TimerItem) { timer.Scroll(notches); TimerChanged(); }
     }
 
     // ---------- files ----------
@@ -225,7 +227,7 @@ sealed class SidebarWindow : Window
     {
         motion.Carrying = (dragOver || dragAnywhere) && !motion.Hold;
         View.Shelf.Dropping = motion.Carrying;
-        Wake();
+        Arrange();
     }
 
     void OnDrag(object sender, DragEventArgs e)
@@ -361,7 +363,8 @@ sealed class SidebarWindow : Window
         if (moving && motion.OffScreen) Arrive(Screens.Pick(Native.AllScreens(), settings.Monitor) ?? screen);
         bool fading = View.Draw(motion, side, seconds);
 
-        bool watch = motion.Open || motion.Active is Load or Claude or Codex or Music;
+        // a pinned item whose app isn't running comes back when it is
+        bool watch = motion.Open || motion.Pinned is Load or Claude or Codex or Music && !motion.Settings && !motion.Hidden;
         if (watch != watched) { watched = watch; Watched?.Invoke(watch); }
 
         // While it's open with the mouse off it, no mouse event will say when to close, so keep looking.

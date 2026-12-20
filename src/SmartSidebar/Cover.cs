@@ -32,14 +32,16 @@ static class Cover
     }
 
     /// <summary>Reads a picture, no bigger than the big bubble needs. Can run on any thread.</summary>
-    public static (ImageSource Picture, Color Accent) Read(Stream from)
+    /// <returns>Null if it can't be read.</returns>
+    public static (ImageSource Picture, Color Accent)? Read(Stream from)
     {
         var picture = new BitmapImage();
         picture.BeginInit();
         picture.CacheOption = BitmapCacheOption.OnLoad;
         picture.DecodePixelWidth = 484;
         picture.StreamSource = from;
-        picture.EndInit();
+        try { picture.EndInit(); }
+        catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or OverflowException or System.Runtime.InteropServices.COMException) { return null; } // what WPF throws for broken pictures and unknown formats
         picture.Freeze();
         var small = new FormatConvertedBitmap(new TransformedBitmap(picture, new ScaleTransform(48.0 / picture.PixelWidth, 48.0 / picture.PixelHeight)), PixelFormats.Bgra32, null, 0);
         var pixels = new byte[small.PixelWidth * small.PixelHeight * 4];

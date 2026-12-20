@@ -1,9 +1,10 @@
 using System.IO;
+using System.Text.RegularExpressions;
 
 namespace SmartSidebar;
 
 /// <summary>Finds the window a Claude Code session is in, and whether Claude is open anywhere.</summary>
-static class ClaudeWindow
+static partial class ClaudeWindow
 {
     static readonly HashSet<string> Browsers = new(StringComparer.OrdinalIgnoreCase) { "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "arc.exe", "zen.exe" };
 
@@ -39,6 +40,10 @@ static class ClaudeWindow
     static bool IsDesktopApp(int process) => Native.PathOf(process) is not { } path
         || path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase) || path.Contains(@"\AnthropicClaude\", StringComparison.OrdinalIgnoreCase);
 
+    // what VS Code puts behind the folder's name, like "(Workspace)" or "[SSH: host]"
+    [GeneratedRegex(@" (\(Workspace\)|\[[^\]]+\])$")] private static partial Regex VSCodeExtra();
+    [GeneratedRegex(" and [0-9]+ more pages?$")] private static partial Regex EdgeOtherTabs();
+
     /// <summary>One program can have many windows, like VS Code. The right one has the session's folder in its title, between dashes.</summary>
     /// <param name="windows">From front to back.</param>
     /// <returns>0 if there is none. The frontmost if no title fits.</returns>
@@ -46,7 +51,7 @@ static class ClaudeWindow
     {
         for (string? f = Path.TrimEndingDirectorySeparator(folder); !string.IsNullOrEmpty(f); f = Path.GetDirectoryName(f))
             foreach (var (window, title) in windows)
-                if (Path.GetFileName(f) is { Length: > 0 } name && title.Split(" - ").Contains(name, StringComparer.OrdinalIgnoreCase)) return window;
+                if (Path.GetFileName(f) is { Length: > 0 } name && title.Split(" - ").Any(part => VSCodeExtra().Replace(part, "").Equals(name, StringComparison.OrdinalIgnoreCase))) return window;
         return windows.Count > 0 ? windows[0].Window : 0;
     }
 
@@ -54,6 +59,7 @@ static class ClaudeWindow
     public static bool IsClaudeTab(string title)
     {
         var parts = title.Split([" - ", " \u2014 "], StringSplitOptions.None);
+        if (parts.Length > 2 && parts[^1].Replace("\u200b", "") == "Microsoft Edge") return EdgeOtherTabs().Replace(parts[^3], "") == "Claude"; // it has the profile's name in between
         return parts[^1] == "Claude" || parts.Length > 1 && parts[^2] == "Claude";
     }
 }

@@ -6,7 +6,7 @@ using System.Windows.Media.Imaging;
 using SmartSidebar;
 using WindowTest;
 
-// WindowTest <sidebar exe, or - for pretend data> <output folder> <smooth|idle|clicks|focus|desktops|look|front|use|explorer|real|finish|soak|ticking> [left edge of the monitor to use]
+// WindowTest <sidebar exe, or - for pretend data> <output folder> <smooth|idle|clicks|focus|desktops|look|front|use|explorer|real|finish|soak|ticking|shelf|dies> [left edge of the monitor to use]
 // Covers the monitor with a plain window, simulates the mouse and keyboard, prints results.
 // WindowTest - - bench --panel on   runs the sidebar with pretend data and a panel to set things off.
 // WindowTest - - places   needs neither mouse nor focus, so it can run while somebody uses the PC.
@@ -29,7 +29,7 @@ static class Program
         var screens = Native.AllScreens();
         screen = args.Length > 3 ? screens.Single(s => s.Left == int.Parse(args[3])) : Screens.Pick(screens, null)!;
         model = NewModel();
-        Action test = args[2] switch { "smooth" => Smooth, "idle" => Idle, "clicks" => Clicks, "focus" => Focus, "desktops" => Desktops, "look" => Look, "front" => Front, "use" => Use, "explorer" => Explorer, "real" => Real, "finish" => Finish, "soak" => Soak, "ticking" => Ticking, _ => throw new ArgumentException(args[2]) };
+        Action test = args[2] switch { "smooth" => Smooth, "idle" => Idle, "clicks" => Clicks, "focus" => Focus, "desktops" => Desktops, "look" => Look, "front" => Front, "use" => Use, "explorer" => Explorer, "real" => Real, "finish" => Finish, "soak" => Soak, "ticking" => Ticking, "shelf" => ShelfSizes, "dies" => MusicDies, _ => throw new ArgumentException(args[2]) };
 
         Win.SetThreadExecutionState(0x80000000 | 1 | 2); // keep the screen on while this runs
         Win.timeBeginPeriod(1);
@@ -516,6 +516,78 @@ static class Program
         Check(File.Exists(file), "and still where it was");
     }
 
+    // The real shelf with more and more files, pinned and open, on both sides. Nothing else is on the strip.
+    static void ShelfSizes()
+    {
+        string folder = Directory.CreateTempSubdirectory("smart-sidebar-shelf-").FullName;
+        string Make(int i, string name) { string path = Path.Combine(folder, name); File.WriteAllText(path, "x"); File.SetCreationTime(path, DateTime.Now.AddMinutes(i - 60)); File.SetLastWriteTime(path, DateTime.Now.AddMinutes(i - 60)); return path; }
+        ItemId[] others = [.. Enum.GetValues<ItemId>().Where(i => i != ItemId.Shelf)];
+        double Width()
+        {
+            int n = (int)(400 * screen.Scale), y = screen.Top + (int)(MidV * screen.Scale);
+            return Enumerable.Range(0, n).Count(x => Win.WindowAt(screen.Right - 1 - x, y) == shelfWindow) / screen.Scale;
+        }
+        void Pin() { Move(1, MidV); Thread.Sleep(150); Move(34, MidV); Thread.Sleep(900); Win.Click(); Thread.Sleep(300); }
+        try
+        {
+            string[] names = ["hinge v4.step", "Unit 5 FRQ.pdf", "logs.zip", "notes.txt", "a rather long name for a file.xlsx", "robot.stl", "b.csv", "c.png", "d.docx", "e.7z", "f.mp4", "g.ino", "h.cpp", "i.py"];
+            string[] files = [.. names.Select((f, i) => Make(i, f))];
+            foreach (int count in new[] { 1, 2, 3, 4, 5, 8, 14 })
+                using (var bar = new Sidebar(new Settings(Downloads: false, Screenshots: false, Off: others, Shelf: files[..count])))
+                {
+                    shelfWindow = bar.Window;
+                    Pin(); Picture($"shelf-open{count:00}"); Away(); Picture($"shelf-pinned{count:00}");
+                    double wide = Width();
+                    Check(count is < 4 or 5 ? wide < 250 : wide > 290, $"{count} pinned: {wide:0} wide");
+                }
+            foreach (var f in files) File.Delete(f);
+
+            // recent files, arriving and leaving while it's pinned
+            using (var bar = new Sidebar(new Settings(Downloads: false, Screenshots: false, Off: others, Folders: [folder])))
+            {
+                shelfWindow = bar.Window;
+                Pin(); Picture("shelf-open00"); Away(); Picture("shelf-pinned00");
+                for (int i = 0; i < 4; i++)
+                {
+                    double before = Width();
+                    Make(58 + i, names[i]);
+                    for (int f = 0; f < 45; f++) { Thread.Sleep(20); Picture($"shelf-add{i}-{f:00}"); }
+                    Thread.Sleep(500);
+                    Check(i == 0 || Width() > before + 30, $"{i + 1} recent: {before:0} -> {Width():0}");
+                }
+                File.Delete(Path.Combine(folder, names[0])); Thread.Sleep(1500); Check(Width() is > 200 and < 250, $"one deleted: {Width():0}");
+            }
+            using (var bar = new Sidebar(new Settings(Side.Left, Downloads: false, Screenshots: false, Off: others, Folders: [folder])))
+            {
+                double far = (screen.Right - screen.Left) / screen.Scale - 1;
+                Move(far - 1, MidV); Thread.Sleep(150); Move(far - 34, MidV); Thread.Sleep(900); Win.Click(); Away();
+                Make(62, names[4]);
+                int w = (int)(400 * screen.Scale);
+                for (int f = 0; f < 45; f++)
+                {
+                    Thread.Sleep(20);
+                    var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(Win.Picture(screen.Left, screen.Top, w, screen.Bottom - screen.Top)));
+                    using var to = File.Create(Path.Combine(outDir, $"look-shelf-left-{f:00}.png")); png.Save(to);
+                }
+            }
+
+            // a folder that comes later, like a USB stick
+            string late = Path.Combine(folder, "stick");
+            using (var bar = new Sidebar(new Settings(Downloads: false, Screenshots: false, Off: others, Folders: [late])))
+            {
+                Directory.CreateDirectory(late); File.WriteAllText(Path.Combine(late, "on the stick.step"), "x");
+                Pin(); Thread.Sleep(800); Away(); Picture("shelf-late");
+                File.WriteAllText(Path.Combine(late, "second.step"), "x"); Thread.Sleep(1500); Picture("shelf-late2"); // it's being watched now
+                Directory.Delete(late, true); Thread.Sleep(1200); Picture("shelf-late-gone");
+                Directory.CreateDirectory(late); File.WriteAllText(Path.Combine(late, "back again.step"), "x");
+                Move(1, MidV); Thread.Sleep(1200); Away(); Picture("shelf-late-back");
+                Check(!bar.Process.HasExited, "still running after its folder came and went");
+            }
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+    static nint shelfWindow;
+
     // ---------- the real app with real data ----------
     // Needs Apple Music open with a song in it, Claude Code running and Codex not. It plays, skips and seeks.
     static void Real()
@@ -576,6 +648,23 @@ static class Program
         finally { Directory.Delete(watched, true); }
     }
 
+    // Kills Apple Music while the sidebar is seeking in it. Needs it playing. Argument: its process id, only ever one that was started for this.
+    static void MusicDies()
+    {
+        var music = Process.GetProcessById(int.Parse(Environment.GetEnvironmentVariable("MUSIC_PID")!));
+        ItemId[] others = [.. Enum.GetValues<ItemId>().Where(i => i != ItemId.Music)];
+        using var bar = new Sidebar(new Settings(Off: others));
+        Thread.Sleep(1500);
+        Move(1, MidV); Thread.Sleep(150); Move(34, MidV); Thread.Sleep(900); Win.Click(); Thread.Sleep(300); Picture("dies-playing");
+        bool dead = false;
+        var killer = new Thread(() => { Thread.Sleep(2000); music.Kill(); dead = true; });
+        killer.Start();
+        for (var clock = Stopwatch.StartNew(); clock.Elapsed.TotalSeconds < 6; Thread.Sleep(5)) Win.Scroll(clock.ElapsedMilliseconds / 500 % 2 == 0 ? 1 : -1);
+        Thread.Sleep(1500); Picture("dies-dead");
+        Check(dead && !bar.Process.HasExited, "Apple Music was killed in the middle of seeking, the sidebar is still there");
+        Away();
+    }
+
     static void Hook(string name, string folder, int process)
     {
         using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", "SmartSidebar", System.IO.Pipes.PipeDirection.Out);
@@ -607,6 +696,11 @@ static class Program
         if (Started() != "") throw new InvalidOperationException("It already starts with Windows, not touching that");
         Press(R(300), panel + 371); Picture("finish-startup");
         Check(Started() == $"\"{exe}\"", $"start with Windows: {Started()}");
+        const string approved = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+        Microsoft.Win32.Registry.SetValue(approved, "SmartSidebar", new byte[] { 3, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8 }); // what Task Manager writes
+        Press(R(302), panel + 36); OpenAt(3); Press(Motion.GearU, gear); Picture("finish-startup-off");
+        Press(R(300), panel + 371); Picture("finish-startup-on");
+        Check(Started() != "" && Microsoft.Win32.Registry.GetValue(approved, "SmartSidebar", null) == null, "turned off in Task Manager, then on again here");
         Press(R(300), panel + 371); Check(Started() == "", "and off again");
 
         Press(R(87), panel + 36); Move(R(100), panel + 300); Win.Scroll(-10); Thread.Sleep(600); Picture("finish-items");
@@ -628,7 +722,18 @@ static class Program
         // and so does going there without it
         Hook("Stop", project, claude); Thread.Sleep(1500); Picture("finish-waiting");
         Win.SetForegroundWindow(code); Thread.Sleep(1800); Win.SwitchTo(desktop); Thread.Sleep(500); Picture("finish-seen");
-        Win.SetForegroundWindow(code); Thread.Sleep(1200); Hook("Stop", project, claude); Thread.Sleep(1200); Win.SwitchTo(desktop); Thread.Sleep(300); Picture("finish-ignored");
+
+        // with its window already in front it stays until something is done there, moving the mouse isn't enough
+        Win.SetForegroundWindow(code); Thread.Sleep(1200); Hook("Stop", project, claude); Thread.Sleep(1500); Picture("finish-front");
+        Glide(700, MidV + 100, 1); Thread.Sleep(3000); Glide(900, MidV, 1); Thread.Sleep(500); Picture("finish-front-moved");
+        Win.Scroll(-1); Thread.Sleep(900); Picture("finish-front-scrolled");
+        Hook("Stop", project, claude); Thread.Sleep(1500); OpenAt(1); Move(34, Row(1)); Thread.Sleep(900); Picture("finish-front-hovered"); Away(); Picture("finish-front-left");
+        Win.SwitchTo(desktop); Win.SetForegroundWindow(backdrop.Handle); Thread.Sleep(500);
+
+        // a window that's closed instead
+        var other = Process.Start("charmap.exe"); Win.WindowOf(other, "Character Map"); Win.SetForegroundWindow(backdrop.Handle); Thread.Sleep(500);
+        Hook("Notification", @"C:\code\gone", other.Id); Thread.Sleep(1500); Picture("finish-other");
+        other.CloseMainWindow(); Thread.Sleep(4500); Picture("finish-other-closed");
 
         OpenAt(3); Press(Motion.GearU, gear); Press(R(36), panel + 398 + 10, 100);
         Check(process.WaitForExit(5000) && process.ExitCode == 0, "Quit ends it");

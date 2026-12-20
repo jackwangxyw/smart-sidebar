@@ -81,4 +81,8 @@ public sealed class FilesTests
     [Theory]
     [InlineData(@"C:\x\a.step", "STEP"), InlineData("b.PDF", "PDF"), InlineData("noext", "FILE"), InlineData("archive.tar.gz", "GZ"), InlineData("a.verylong", "FILE"), InlineData(".gitignore", "FILE"), InlineData("a.", "FILE")]
     public void Labels(string path, string label) => Assert.Equal(label, Files.Label(path));
+
+    [Theory]
+    [InlineData(0, 200, 240, 47), InlineData(1, 40, 98, 126), InlineData(1, 90, 130, 126), InlineData(2, 90, 164, 126), InlineData(4, 140, 296, 126), InlineData(5, 140, 230, 208), InlineData(6, 140, 230, 208), InlineData(7, 140, 296, 208), InlineData(8, 140, 296, 208), InlineData(9, 140, 230, 290), InlineData(10, 140, 296, 290), InlineData(12, 140, 296, 290)]
+    public void The_shelf_is_as_big_as_its_files(int files, double line, double w, double h) => Assert.Equal(new ItemSize(w, h), ShelfPanel.Fit(files, line));
 }

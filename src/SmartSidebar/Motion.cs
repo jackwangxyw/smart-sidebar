@@ -25,7 +25,7 @@ public sealed class Motion
 {
     // The test bench's defaults
     const double Stiffness = 340, Bounce = 0.3, BarWidth = 6, BarLength = 130, OpenDelay = 0.040, CloseDelay = 0.220;
-    const double PillLength = 44, PillWidth = 10, HopSpeed = 310, Hump = 58, HumpRound = 64;
+    const double PillLength = 44, PillWidth = 10, HopSpeed = 310, Hump = 58, HumpRound = 64, QuietAfter = 15;
     const int ClaudeItem = (int)ItemId.Claude, ShelfItem = (int)ItemId.Shelf, TimerItem = (int)ItemId.Timer;
     const double Pitch = 86, Pad = 20, Margin = 40, GearRoom = 82, Tick = 1.0 / 240;
     public const double Curve = 36, Strip = 68, GearU = Strip / 2; // GearU: gear center to the edge, and the radius of the curve around it
@@ -36,6 +36,8 @@ public sealed class Motion
     readonly Spring[] springs;
     double now;
     double? enterTime, leaveTime, eatTime, ringTime, claudeTime; // NaN = starts with the next frame
+    MousePoint? ringMouse; // where the mouse was when the timer started ringing
+    bool missed; // the timer rang while the bar was hidden
     (double W, double A, double B)? grace; // where a bubble was before it shrank away from under the mouse
     double? lockV; // opened by an alert: stay on its bubble until the mouse really moves
     Alert claude;
@@ -112,6 +114,7 @@ public sealed class Motion
 
     public void Ring()
     {
+        missed = false;
         if (Open || !Items[TimerItem].Available) return;
         ringTime = double.NaN;
         (ballX, ballV, ballRest, kicks) = (0, HopSpeed, 0, 0);
@@ -131,6 +134,7 @@ public sealed class Motion
         {
             hidden = value;
             if (hidden) { Open = false; Hover = null; enterTime = leaveTime = null; }
+            else if (missed) Ring();
             Place();
         }
     }
@@ -141,7 +145,7 @@ public sealed class Motion
     /// <summary>Slides in, possibly on another screen.</summary>
     public void Enter(double height, double up)
     {
-        hidden = false;
+        Hidden = false;
         Fit(height, up);
         foreach (var s in new[] { Top, Bottom, BubbleTop, BubbleBottom }) s.Snap(s.Target);
         StripW.Snap(0); BubbleW.Snap(0);
@@ -156,16 +160,18 @@ public sealed class Motion
     public int? Active => !settings && !hidden && !Pocket && (Open ? Hover ?? Pinned : Pinned) is { } i && Items[i].Available ? i : null;
     public bool BubbleShows => BubbleW.X > StripW.X + 0.5;
     /// <summary>Only a pinned bubble is showing, with the bar tucked in behind it.</summary>
-    public bool Alone => Pinned != null && !Open && !settings;
+    public bool Alone => Kept != null && !Open && !settings;
     /// <summary>Where the contents' outer edge is. The ringing timer shoves a pinned bubble.</summary>
     public double ContentEdge => BubbleW.X + Shove;
     public double GearY { get; private set; }
     public bool Swallowing => eatTime != null;
 
-    double Shove => Alone ? ballX * 0.4 : 0;
-    double Hop => Alone || Open ? 0 : ballX; // the whole bar hops, and gets shorter while it's out
+    // A pinned item that isn't there right now counts as none.
+    int? Kept => Pinned is { } i && Items[i].Available ? i : null;
+    double Shove => (Alone || settings) && !hidden ? ballX * 0.4 : 0;
+    double Hop => Alone || Open || settings || hidden ? 0 : ballX; // the whole bar hops, and gets shorter while it's out
     public double HopHeight => ballX;
-    bool ShowsTimer => TimerRunning && Items[TimerItem].Available && Showing == Alert.None && (Open || Pinned != TimerItem);
+    bool ShowsTimer => TimerRunning && Items[TimerItem].Available && Showing == Alert.None && (Open || Kept != TimerItem);
     bool ShowsPill => !Pocket && (Showing != Alert.None || ShowsTimer);
 
     /// <summary>How long until it needs to be drawn again. Zero = every frame, null = not until something happens.</summary>
@@ -230,7 +236,7 @@ public sealed class Motion
         seconds = Math.Clamp(seconds, 0, 0.05);
         now += seconds;
         if (eatTime is double.NaN) eatTime = now;
-        if (ringTime is double.NaN) ringTime = now;
+        if (ringTime is double.NaN) (ringTime, ringMouse) = (now, Mouse);
         if (claudeTime is double.NaN) claudeTime = now;
         Sense();
         Place();
@@ -247,12 +253,15 @@ public sealed class Motion
 
     void Sense()
     {
-        if (ringTime is { } since && RingSeconds > 0 && now - since > RingSeconds && ballX < 0.5) StopRinging();
+        // while it's hidden nobody can hover, so then it goes quiet after a while and starts over when it's back
+        double most = RingSeconds > 0 ? RingSeconds : hidden ? QuietAfter : double.PositiveInfinity;
+        if (ringTime is { } since && now - since > most && ballX < 0.5) { missed = RingSeconds <= 0; StopRinging(); }
+        if (ringTime != null && settings && Mouse != ringMouse && InBubble(0)) StopRinging();
         if (settings || hidden) { enterTime = leaveTime = null; return; }
         if (SenseFile()) { enterTime = null; return; }
         if (!Open)
         {
-            bool atBar = Mouse is { } p && p.U <= StripW.X + 1 && (p.V >= Top.X && p.V <= Bottom.X || Pinned != null && p.V >= BubbleTop.X && p.V <= BubbleBottom.X);
+            bool atBar = Mouse is { } p && p.U <= StripW.X + 1 && (p.V >= Top.X && p.V <= Bottom.X || Kept != null && p.V >= BubbleTop.X && p.V <= BubbleBottom.X);
             if (!atBar || Hold) { enterTime = null; return; }
             enterTime ??= now;
             if (now - enterTime < OpenDelay) return;
@@ -287,7 +296,7 @@ public sealed class Motion
     // swallow the file. The icon strip never opens. True means the pocket owns the bar right now.
     bool SenseFile()
     {
-        if (Open || Pinned == ShelfItem) return false;
+        if (Open || Kept == ShelfItem) return false;
         if (eatTime is { } since)
         {
             if (now - since > 0.7) { eatTime = null; Pocket = false; full = true; StripW.V += 190; }
@@ -300,15 +309,15 @@ public sealed class Motion
         }
         if (!Carrying || !Items[ShelfItem].Available) { Pocket = false; return false; }
         if (Pocket) Pocket = InBubble(24);
-        else if (InStrip(10) || Pinned != null && InBubble(10)) OpenPocket();
+        else if (InStrip(10) || Kept != null && InBubble(10)) OpenPocket();
         return true;
     }
 
     void OpenPocket()
     {
         Pocket = true;
-        pocketV = Pinned != null ? (BubbleTop.X + BubbleBottom.X) / 2 : (Top.Target + Bottom.Target) / 2;
-        if (Pinned != null) return;
+        pocketV = Kept != null ? (BubbleTop.X + BubbleBottom.X) / 2 : (Top.Target + Bottom.Target) / 2;
+        if (Kept != null) return;
         BubbleTop.Snap(Top.X); BubbleBottom.Snap(Bottom.X); BubbleW.X = StripW.X; BubbleW.V = StripW.V; // the hump becomes the pocket
     }
 
@@ -351,7 +360,7 @@ public sealed class Motion
             it.Y.Target = strip.Top + Pad + Pitch * (n++ + 0.5);
             if (it.Show.X < 0.02) it.Y.Snap(it.Y.Target);
         }
-        Inset.Target = !Open && Pinned != null ? (pill ? idle : 0) : Strip;
+        Inset.Target = !Open && Kept != null ? (pill ? idle : 0) : Strip;
         Grow.Target = big ? 1 : 0;
 
         if (settings && !hidden)
@@ -409,7 +418,7 @@ public sealed class Motion
     // How strongly a file pulls on the bar, 0 to 1.
     double Lure((double Top, double Bottom) bar)
     {
-        if (!Carrying || !Items[ShelfItem].Available || Open || Pocket || eatTime != null || full || Pinned != null || settings || Mouse is not { } m) return 0;
+        if (!Carrying || !Items[ShelfItem].Available || Open || Pocket || eatTime != null || full || Kept != null || settings || Mouse is not { } m) return 0;
         double beside = Math.Max(0, Math.Max(bar.Top - m.V, m.V - bar.Bottom)), far = Math.Sqrt(m.U * m.U + beside * beside);
         return Math.Clamp(1 - far / 360, 0, 1);
     }

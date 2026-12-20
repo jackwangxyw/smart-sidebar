@@ -24,9 +24,9 @@ sealed class App : Application
     FileSystemWatcher? limitsWatcher;
     Limits? claude, codex;
     bool claudeRuns, codexRuns, looking, measuring;
-    readonly HashSet<nint> claudeWindows = []; // where Claude is waiting
-    nint newestWindow;
-    bool waiting;
+    readonly Waiting waiting = new(Native.IsWindow, p => Native.Processes().ContainsKey(p), Seconds);
+    readonly DispatcherTimer attention = new(); // runs while Claude is waiting
+    nint front;
 
     static double Seconds() => Stopwatch.GetElapsedTime(0).TotalSeconds;
 
@@ -40,7 +40,7 @@ sealed class App : Application
         var panel = bar.View.Settings;
         if (damaged) panel.Notice = "Settings file was damaged, using defaults";
         panel.Quit += Shutdown;
-        panel.Startup = Autostart.On;
+        bar.View.GearClicked += () => panel.Startup = Autostart.On; // Task Manager can change it too
         panel.StartupChanged += on => { Autostart.On = on; panel.Startup = on; };
         panel.AddFolder += AddFolder;
 
@@ -61,8 +61,9 @@ sealed class App : Application
             shelf.Refresh();
         };
 
-        bar.View.Claude.Open += () => { var to = newestWindow; Seen(); if (to != 0) Native.GoTo(to); };
-        bar.FrontChanged += front => { if (claudeWindows.Contains(front)) Seen(); };
+        bar.View.Claude.Open += () => { var to = waiting.Newest; Seen(); if (to != 0) Native.GoTo(to); };
+        bar.FrontChanged += now => { if (now != front && waiting.In(now)) Seen(); front = now; };
+        attention.Tick += (_, _) => Attend();
         limitReset.Tick += (_, _) => { limitReset.Stop(); ShowLimits(); };
 
         shelf.Changed += bar.ShowShelf;
@@ -98,7 +99,7 @@ sealed class App : Application
 
     void Save() { save.Stop(); bar.Settings.Save(settingsPath); }
 
-    // Only while the sidebar is open, or a pinned bubble needs it.
+    // Only while the sidebar is open, or a pinned item needs it.
     int seconds;
     void EachSecond()
     {
@@ -117,7 +118,7 @@ sealed class App : Application
             load ??= new();
             if (!first) return load.Read();
             load.Begin(); // the numbers start counting here
-            return ((double Cpu, double Ram, double Gpu)?)null;
+            return ((double Cpu, double Ram, double? Gpu)?)null;
         });
         measuring = false;
         if (now is { } n) bar.ShowLoad(n.Cpu, n.Ram, n.Gpu);
@@ -143,7 +144,7 @@ sealed class App : Application
     {
         string text;
         try { using var reader = new StreamReader(new FileStream(Path.Combine(Data, LimitsFile), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)); text = reader.ReadToEnd(); }
-        catch (IOException) { return; } // not there yet, or being swapped, which comes with another event
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; } // not there yet, or being swapped, which comes with another event
         if (Limits.FromClaude(text) is not { } now) return;
         var alert = Limits.Warning(claude, now, DateTimeOffset.Now);
         claude = now;
@@ -156,7 +157,7 @@ sealed class App : Application
         var now = DateTimeOffset.Now;
         var usage = claude?.Show(now) ?? new(null, null, "");
         if (!(usage.Now >= Limits.High)) bar.ClearUsageAlert();
-        bar.ShowUsage(ItemId.Claude, claudeRuns || waiting ? usage : null);
+        bar.ShowUsage(ItemId.Claude, claudeRuns || waiting.Any ? usage : null);
         bar.ShowUsage(ItemId.Codex, codexRuns ? codex?.Show(now) ?? new(null, null, "") : null);
         limitReset.Stop();
         if (claude?.Five is { } five && five.Resets > now) { limitReset.Interval = five.Resets - now + TimeSpan.FromSeconds(1); limitReset.Start(); }
@@ -168,9 +169,15 @@ sealed class App : Application
         if (!Directory.Exists(CodexSessions)) return null;
         foreach (var file in new DirectoryInfo(CodexSessions).EnumerateFiles("*.jsonl", SearchOption.AllDirectories).OrderByDescending(f => f.LastWriteTimeUtc).Take(3))
         {
-            using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            stream.Seek(-Math.Min(stream.Length, 1 << 20), SeekOrigin.End);
-            if (Limits.FromCodex(new StreamReader(stream).ReadToEnd().Split('\n')) is { } limits) return limits;
+            string text;
+            try
+            {
+                using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                stream.Seek(-Math.Min(stream.Length, 1 << 20), SeekOrigin.End);
+                text = new StreamReader(stream).ReadToEnd();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; } // just deleted, or locked
+            if (Limits.FromCodex(text.Split('\n')) is { } limits) return limits;
         }
         return null;
     }
@@ -178,18 +185,29 @@ sealed class App : Application
     async void Hear(ClaudeEvent e)
     {
         nint window = await Task.Run(() => ClaudeWindow.Of(e.Process, e.Folder));
-        if (window != 0 && window == Native.GetForegroundWindow()) return; // already looking at it
-        if (window != 0) claudeWindows.Add(window);
-        (newestWindow, waiting) = (window, true);
+        waiting.Add(window, e.Process);
         ShowLimits();
         bar.Tell(e.Done ? Alert.Done : Alert.Ask, e.Text);
+        Attend();
+    }
+
+    // With its window already in front, Claude's alert stays until the user does something there.
+    void Attend()
+    {
+        if (waiting.Forget()) { Seen(); return; }
+        nint window = Native.GetForegroundWindow();
+        Native.GetCursorPos(out var mouse);
+        bool noticed = waiting.Noticed(window, Native.LastInput(), (mouse.X, mouse.Y), Native.ButtonPressed());
+        if (noticed && !bar.IsMouseOver) { Seen(); return; } // what's done on the sidebar isn't done there
+        attention.Interval = TimeSpan.FromSeconds(waiting.In(window) ? 0.2 : 3);
+        attention.Start();
     }
 
     // Going to a Claude window clears everything Claude had to say.
     void Seen()
     {
-        claudeWindows.Clear();
-        (newestWindow, waiting) = (0, false);
+        attention.Stop();
+        waiting.Clear();
         bar.ClearClaude();
         ShowLimits();
     }

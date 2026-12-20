@@ -8,6 +8,7 @@ ManifestDPIAware true
 !define EXE "SmartSidebar.exe"
 !define ARPKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SmartSidebar"
 !define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
+!define APPROVEDKEY "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 
 Name "${NAME}"
 OutFile "${OUTFILE}"
@@ -40,15 +41,30 @@ VIAddVersionKey "LegalCopyright" ""
 !define MUI_FINISHPAGE_SHOWREADME_FUNCTION StartWithWindows
 
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW FinishShown
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+Var Upgrade
+
+; An upgrade leaves "Start with Windows" the way it is.
+Function FinishShown
+  ${If} $Upgrade == 1
+    SendMessage $mui.FinishPage.ShowReadme ${BM_SETCHECK} ${BST_UNCHECKED} 0
+    ShowWindow $mui.FinishPage.ShowReadme ${SW_HIDE}
+  ${EndIf}
+FunctionEnd
+
 ; Files of a running program can't be replaced. The one that's running may be another copy, that's fine too.
+; Whether one runs is asked from Windows, because without the .NET runtime --quit can't even start.
 !macro CloseIt un
 Function ${un}CloseIt
-  ${If} ${FileExists} "$INSTDIR\${EXE}"
+  System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "SmartSidebar is running") p .r1' ; 0x100000 = SYNCHRONIZE
+  ${If} $1 P<> 0
+  ${AndIf} ${FileExists} "$INSTDIR\${EXE}"
+    System::Call 'kernel32::CloseHandle(p r1)'
     ExecWait '"$INSTDIR\${EXE}" --quit' $0
     ${If} $0 != 0
       MessageBox MB_ICONSTOP "${NAME} is running and doesn't close. End it in Task Manager, then try again." /SD IDOK
@@ -61,6 +77,9 @@ FunctionEnd
 !insertmacro CloseIt "un."
 
 Section
+  ${If} ${FileExists} "$INSTDIR\${EXE}"
+    StrCpy $Upgrade 1
+  ${EndIf}
   Call CloseIt
   SetOutPath "$INSTDIR"
   File "${STAGE}\*.*"
@@ -79,8 +98,9 @@ Section
   WriteRegDWORD HKCU "${ARPKEY}" "EstimatedSize" "$0"
 SectionEnd
 
-; The same value as the switch in the settings (Autostart.cs).
+; The same values as the switch in the settings (Autostart.cs). The second is where Task Manager turns it off.
 Function StartWithWindows
+  DeleteRegValue HKCU "${APPROVEDKEY}" "SmartSidebar"
   WriteRegStr HKCU "${RUNKEY}" "SmartSidebar" '"$INSTDIR\${EXE}"'
 FunctionEnd
 
@@ -89,6 +109,7 @@ Section "Uninstall"
   Call un.CloseIt
   Delete "$SMPROGRAMS\${NAME}.lnk"
   DeleteRegValue HKCU "${RUNKEY}" "SmartSidebar"
+  DeleteRegValue HKCU "${APPROVEDKEY}" "SmartSidebar"
   DeleteRegKey HKCU "${ARPKEY}"
   !include "${FILES}"
   Delete "$INSTDIR\Uninstall.exe"

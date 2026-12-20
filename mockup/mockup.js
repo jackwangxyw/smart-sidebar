@@ -290,8 +290,8 @@ content.append(pocketBox);
 const carrying = () => (drag?.from === 'desk' || osDrag) && by.shelf.on;
 const shelfShowing = () => activeId() === 'shelf';
 function openPocket() {
-  st.pocket = true; st.pocketV = st.pinned ? (b0.x + b1.x) / 2 : (s0.t + s1.t) / 2;
-  if (!st.pinned) { b0.snap(s0.x); b1.snap(s1.x); bw.x = sw.x; bw.v = sw.v; } // the hump becomes the pocket
+  st.pocket = true; st.pocketV = kept() ? (b0.x + b1.x) / 2 : (s0.t + s1.t) / 2;
+  if (!kept()) { b0.snap(s0.x); b1.snap(s1.x); bw.x = sw.x; bw.v = sw.v; } // the hump becomes the pocket
   $('.lab', pocketBox).textContent = 'Drop to keep';
 }
 function swallow(files) {
@@ -305,12 +305,12 @@ function swallow(files) {
 }
 // Runs before the normal hover logic. True means the pocket owns the bar right now.
 function senseFile(now) {
-  if (st.open || st.pinned === 'shelf') return false;
+  if (st.open || kept() === 'shelf') return false;
   if (st.eat) { if (now - st.eat > 700) { st.eat = 0; st.pocket = false; st.full = true; sw.v += 190; } return true; }
   if (st.full) { if (within(sw.x, s0.x, s1.x, 4) || bw.x > sw.x + 8) return true; st.full = false; } // mouse still there after the drop, don't pop open
   if (!carrying()) { st.pocket = false; return false; }
   if (st.pocket) st.pocket = within(bw.x, b0.x, b1.x, 24);
-  else if (within(sw.x, s0.x, s1.x, 10) || st.pinned && within(bw.x, b0.x, b1.x, 10)) openPocket();
+  else if (within(sw.x, s0.x, s1.x, 10) || kept() && within(bw.x, b0.x, b1.x, 10)) openPocket();
   return true;
 }
 
@@ -333,9 +333,10 @@ document.documentElement.addEventListener('pointerleave', () => { P.in = false; 
 const within = (w, a, b, m) => P.in && P.u <= w + m && P.v >= a - m && P.v <= b + m;
 const overSidebar = () => within(sw.x, s0.x, s1.x, 8) || within(bw.x, b0.x, b1.x, 8);
 const visible = () => ITEMS.filter(i => i.on && i.running);
+const kept = () => st.pinned && by[st.pinned].on && by[st.pinned].running ? st.pinned : null; // a pinned item that isn't there right now counts as none
 const activeId = () => { if (st.pocket) return null; const id = st.open ? st.hover || st.pinned : st.pinned; return id && by[id].on && by[id].running ? id : null; };
 
-const showsTimer = () => timer.running && !st.signal && (st.open || st.pinned !== 'timer');
+const showsTimer = () => timer.running && !st.signal && (st.open || kept() !== 'timer');
 const showsPill = () => !st.pocket && (!!st.signal || showsTimer()); // the bar is widened with a pill inside
 function signal(kind) { st.signal = kind; st.sigT = performance.now(); if (kind === 'timer') Object.assign(ball, { x: 0, v: HOP, rest: 0, kicks: 0 }); }
 function timeUp() {
@@ -349,7 +350,7 @@ function sense(now) {
   if (st.settings || st.flipping) { st.enterT = st.leaveT = 0; return; }
   if (senseFile(now)) { st.enterT = 0; return; }
   if (!st.open) {
-    const atBar = P.in && P.u <= sw.x + 1 && (P.v >= s0.x && P.v <= s1.x || st.pinned && P.v >= b0.x && P.v <= b1.x);
+    const atBar = P.in && P.u <= sw.x + 1 && (P.v >= s0.x && P.v <= s1.x || kept() && P.v >= b0.x && P.v <= b1.x);
     if (!atBar || st.hold) { st.enterT = 0; return; }
     st.enterT ||= now;
     if (now - st.enterT < tune.openDelay) return;
@@ -380,7 +381,7 @@ function place() {
   const c = clamp(want, len / 2 + MARGIN, Math.max(len / 2 + MARGIN, H - len / 2 - GEAR_ROOM)), top = c - len / 2;
   list.forEach((it, i) => { it.y.t = top + PAD + PITCH * (i + .5); if (it.show.x < .02) it.y.snap(it.y.t); });
   const id = activeId(), hide = st.flipping, idle = tune.barW + (pill ? 10 : 0);
-  inset.t = !st.open && st.pinned ? (pill ? idle : 0) : STRIP;
+  inset.t = !st.open && kept() ? (pill ? idle : 0) : STRIP;
   grow.t = music.big ? 1 : 0;
   if (st.settings && !hide) {
     const a = clamp(c - SETTINGS.h / 2, MARGIN, Math.max(MARGIN, H - SETTINGS.h - GEAR_ROOM)), b = a + SETTINGS.h;
@@ -409,7 +410,7 @@ function place() {
   }
   // A file on its way in: the whole bar gathers into one round hump that leans out and follows it.
   const e0 = barC - barLen / 2, e1 = barC + barLen / 2, far = Math.hypot(P.u, Math.max(0, e0 - P.v, P.v - e1));
-  const lure = carrying() && P.in && !st.open && !st.pocket && !st.eat && !st.full && !st.pinned && !st.settings ? clamp(1 - far / 360, 0, 1) : 0;
+  const lure = carrying() && P.in && !st.open && !st.pocket && !st.eat && !st.full && !kept() && !st.settings ? clamp(1 - far / 360, 0, 1) : 0;
   if (lure) {
     const at = clamp(P.v, e0, e1), gather = Math.min(1, lure * 2);
     s0.t += (at - 58 - s0.t) * gather; s1.t += (at + 58 - s1.t) * gather; sw.t += 46 * lure ** 1.4;
@@ -446,7 +447,7 @@ function physics(dt) {
 
 const bodyP = $('#body'), clipP = $('#clipPath'), track = $('#track'), drain = $('#drain'), gear = $('#gear');
 function draw(now) {
-  const alone = st.pinned && !st.open && !st.settings, push = alone ? ball.x * .4 : 0; // the timer bounce shoves a pinned bubble instead
+  const alone = kept() && !st.open && !st.settings, push = alone ? ball.x * .4 : 0; // the timer bounce shoves a pinned bubble instead
   const hop = alone || st.open ? 0 : ball.x, pinch = hop * .6; // the whole bar hops, and gets shorter while it's out
   const tuck = st.pocket ? clamp((bw.x - 20) / 50, 0, 1) : 0; // the bar's own ends disappear into the pocket as it opens
   const rects = [{ a: s0.x + pinch + (b0.x - s0.x) * tuck, b: s1.x - pinch + (b1.x - s1.x) * tuck, w: sw.x + hop }];

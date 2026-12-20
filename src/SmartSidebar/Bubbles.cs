@@ -254,9 +254,9 @@ sealed class SystemPanel : Panel
         (cpu, ram, gpu) = (Column(0, "CPU"), Column(1, "RAM"), Column(2, "GPU"));
     }
     public override ItemSize Box => new(232, 94);
-    public void Show(double cpu, double ram, double gpu)
+    public void Show(double cpu, double ram, double? gpu)
     {
-        foreach (var (number, value) in new[] { (this.cpu, cpu), (this.ram, ram), (this.gpu, gpu) }) number.Show($"{Math.Round(value)}%");
+        foreach (var (number, value) in new (Rolling, double?)[] { (this.cpu, cpu), (this.ram, ram), (this.gpu, gpu) }) number.Show(value is { } v ? $"{Math.Round(v)}%" : "-");
     }
 }
 
@@ -373,21 +373,35 @@ sealed class ShelfPanel : Panel
     readonly List<Tile> tiles = [];
     string text = "";
     bool dropping, kept;
+    ItemSize box;
 
     public event Action? Clear;
     /// <summary>The user started dragging a file out of the shelf.</summary>
     public event Action<ShelfFile>? DragOut;
 
+    public const int Most = 12;
+
     public ShelfPanel()
     {
-        Width = 296;
+        ClipToBounds = true; // while it grows
         Add(title, 20, 15);
         SetRight(clear, 20); SetTop(clear, 15);
         Children.Add(clear);
         clear.Click += () => Clear?.Invoke();
+        Show([], 0);
     }
 
-    public override ItemSize Box => new(296, 126);
+    public override ItemSize Box => box;
+
+    /// <summary>As big as the files in it, but wide enough for the line above them.</summary>
+    public static ItemSize Fit(int files, double line)
+    {
+        var (columns, rows) = Grid(files);
+        return new(Math.Max(32 + 66 * columns, 40 + line), rows == 0 ? 47 : 44 + 82 * rows);
+    }
+
+    // At most 4 in a row, and all rows about equally full.
+    static (int Columns, int Rows) Grid(int files) { int rows = (files + 3) / 4; return (rows == 0 ? 0 : (files + rows - 1) / rows, rows); }
 
     public bool Dropping
     {
@@ -403,6 +417,9 @@ sealed class ShelfPanel : Panel
     {
         title.Text = dropping ? "Drop to keep it here" : text;
         clear.Visibility = kept && !dropping ? Visibility.Visible : Visibility.Hidden;
+        double Wide(UIElement e) { e.Measure(new(double.PositiveInfinity, double.PositiveInfinity)); return e.DesiredSize.Width; }
+        box = Fit(tiles.Count, Wide(title) + (kept && !dropping ? 14 + Wide(clear) : 0));
+        (Width, Height) = (box.W, box.H);
     }
 
     /// <param name="count">How many files are kept. 0 = these are recent files.</param>
@@ -410,21 +427,21 @@ sealed class ShelfPanel : Panel
     {
         kept = count > 0;
         text = kept ? $"{count} on the shelf" : files.Count > 0 ? "Recent files" : "Drop a file here to keep it handy";
-        Label();
         var old = tiles.ToList();
         tiles.Clear();
-        foreach (var f in files.Take(4))
+        foreach (var f in files.Take(Most))
         {
             var t = old.Find(x => x.File == f);
             if (t != null) old.Remove(t);
-            else { t = new(f, () => DragOut?.Invoke(f)); Children.Add(t); t.Fan(false, tiles.Count, false); }
+            else { t = new(f, () => DragOut?.Invoke(f)); Children.Add(t); t.Fan(false, tiles.Count, 1, false); }
             tiles.Add(t);
         }
         foreach (var t in old) Children.Remove(t);
+        Label();
         Turned();
     }
 
-    protected override void Turned() { for (int i = 0; i < tiles.Count; i++) tiles[i].Fan(On, i, true); }
+    protected override void Turned() { for (int i = 0; i < tiles.Count; i++) tiles[i].Fan(On, i, Grid(tiles.Count).Columns, true); }
 
     sealed class Tile : Canvas
     {
@@ -433,7 +450,7 @@ sealed class ShelfPanel : Panel
         readonly TextBlock name;
         public readonly ShelfFile File;
         Point? pressed;
-        (bool, int)? fanned;
+        (bool, int, int)? fanned;
 
         public Tile(ShelfFile file, Action drag)
         {
@@ -461,15 +478,17 @@ sealed class ShelfPanel : Panel
             };
         }
 
-        /// <summary>Spread out in a row, or stacked.</summary>
-        public void Fan(bool open, int i, bool animate)
+        /// <summary>Spread out in rows, or stacked.</summary>
+        public void Fan(bool open, int i, int columns, bool animate)
         {
-            if (fanned == (open, i)) return;
-            fanned = (open, i);
-            SetZIndex(this, 9 - i);
-            double x = open ? i * 66 : i * 5, angle = open ? 0 : (i - 1) * 7, delay = open ? i * 0.035 + 0.06 : 0;
-            if (!animate) { (move.X, turn.Angle, name.Opacity) = (x, angle, open ? 1 : 0); return; }
+            if (fanned == (open, i, columns)) return;
+            fanned = (open, i, columns);
+            SetZIndex(this, Most - i);
+            int under = Math.Min(i, 3);
+            double x = open ? i % columns * 66 : under * 5, y = open ? i / columns * 82 : 0, angle = open ? 0 : (under - 1) * 7, delay = open ? i * 0.035 + 0.06 : 0;
+            if (!animate) { (move.X, move.Y, turn.Angle, name.Opacity) = (x, y, angle, open ? 1 : 0); return; }
             Ui.Animate(move, TranslateTransform.XProperty, x, 0.5, Ui.Pop, delay);
+            Ui.Animate(move, TranslateTransform.YProperty, y, 0.5, Ui.Pop, delay);
             Ui.Animate(turn, RotateTransform.AngleProperty, angle, 0.5, Ui.Pop, delay);
             Ui.Animate(name, OpacityProperty, open ? 1 : 0, 0.25, Ui.Ease);
         }
