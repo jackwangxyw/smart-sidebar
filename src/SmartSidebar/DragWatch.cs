@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using System.IO;
 
 namespace SmartSidebar;
 
@@ -27,12 +27,7 @@ sealed class DragWatch : IDisposable
     static bool FromExplorer(nint window)
     {
         Native.GetWindowThreadProcessId(window, out uint id);
-        try
-        {
-            using var process = Process.GetProcessById((int)id);
-            return process.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase);
-        }
-        catch (ArgumentException) { return false; } // it has already exited
+        return "explorer.exe".Equals(Path.GetFileName(Native.PathOf((int)id)), StringComparison.OrdinalIgnoreCase);
     }
 
     public void Dispose() => Native.UnhookWinEvent(hook);

@@ -63,7 +63,7 @@ sealed class SidebarWindow : Window
         MouseLeave += (_, _) => Wake();
         MouseWheel += (_, e) => Wheel(e.Delta / 120.0);
         Closed += (_, _) => { foreground?.Dispose(); drags?.Dispose(); };
-        nextFrame.Tick += (_, _) => { nextFrame.Stop(); long from = lastFrame; Wake(); lastFrame = from; };
+        nextFrame.Tick += (_, _) => { Wake(); };
         timerTick.Tick += (_, _) => TimerChanged();
         Connect();
         ApplySettings();
@@ -151,10 +151,9 @@ sealed class SidebarWindow : Window
         Arrange();
     }
 
-    public void DownloadLanded() { if (settings.IsOn(ItemId.Shelf)) motion.Gulp(); Wake(); }
+    public void DownloadLanded() { motion.Gulp(); Wake(); }
 
     public Settings Settings => settings;
-    public nint Handle => handle;
 
     // ---------- settings ----------
 
@@ -198,12 +197,12 @@ sealed class SidebarWindow : Window
         if (timer.Finish())
         {
             if (settings.Sound) Chime.Play();
-            if (motion.Open || !settings.IsOn(ItemId.Timer)) View.Icons[TimerItem].Throb(); else motion.Ring();
+            if (motion.Open) View.Icons[TimerItem].Throb(); else motion.Ring();
         }
         View.Timer.Refresh();
         View.Icons[TimerItem].Percent = timer.Active ? timer.Left / timer.Set * 100 : 0;
         View.Icons[TimerItem].Caption = timer.Active ? Ui.Clock(Math.Ceiling(timer.Left)) : "Timer";
-        motion.TimerRunning = timer.Running && settings.IsOn(ItemId.Timer);
+        motion.TimerRunning = timer.Running;
         motion.TimerLeft = timer.Left / timer.Set;
         timerTick.Stop();
         if (timer.Running)
@@ -251,7 +250,7 @@ sealed class SidebarWindow : Window
             if (pocket)
             {
                 motion.Drop();
-                var tile = new ShelfFile(paths[0], Path.GetFileName(paths[0]), Files.Label(paths[0]), Files.Color(paths[0]), null).Tile();
+                var tile = ShelfFile.Of(paths[0]).Tile();
                 View.Pocket.Swallow(tile, e.GetPosition(View.Pocket), side == Side.Right ? 1 : -1, $"{settings.Shelf?.Length ?? 0} on the shelf");
             }
         }
@@ -315,13 +314,8 @@ sealed class SidebarWindow : Window
     {
         int width = (int)Math.Round(Motion.Reach * screen.Scale), left = side == Side.Right ? screen.Right - width : screen.Left;
         Native.PlaceOnTop(handle, new(left, screen.Top, left + width, screen.Bottom));
-        Draw(0);
+        View.Draw(motion, side, 0);
     }
-
-    static readonly Brush Green = Ui.Solid(Ui.Green), Amber = Ui.Solid(Ui.Amber), Orange = Ui.Solid(Ui.ClaudeOrange), Red = Ui.Solid(Ui.Red), Blue = Ui.Solid(Ui.TimerBlue);
-    static Brush PillColor(Alert alert) => alert switch { Alert.Done => Green, Alert.Ask => Amber, Alert.High => Orange, Alert.Out => Red, _ => Blue };
-
-    bool Draw(double seconds) => View.Draw(motion, side, Motion.Reach, seconds, PillColor);
 
     // Back on top if another always-on-top window went over it, and out of the way of fullscreen apps.
     void CheckFront()
@@ -348,7 +342,6 @@ sealed class SidebarWindow : Window
         if (drawing || handle == 0) return;
         drawing = true;
         nextFrame.Stop();
-        lastFrame = 0;
         CompositionTarget.Rendering += OnFrame;
     }
 
@@ -366,7 +359,7 @@ sealed class SidebarWindow : Window
         motion.Mouse = ReadMouse();
         motion.Frame(seconds);
         if (moving && motion.OffScreen) Arrive(Screens.Pick(Native.AllScreens(), settings.Monitor) ?? screen);
-        bool fading = Draw(seconds);
+        bool fading = View.Draw(motion, side, seconds);
 
         bool watch = motion.Open || motion.Active is Load or Claude or Codex or Music;
         if (watch != watched) { watched = watch; Watched?.Invoke(watch); }
@@ -378,6 +371,7 @@ sealed class SidebarWindow : Window
         frameTimes?.Add(0); // marks a deliberate stop, so the gap after it is not a dropped frame
         if (motion.Hidden) Visibility = Visibility.Hidden; // not even an empty window over a fullscreen app
         if (motion.NextFrame is { } wait) { nextFrame.Interval = wait; nextFrame.Start(); }
+        else lastFrame = 0;
     }
 
     MousePoint? ReadMouse()

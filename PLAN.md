@@ -29,7 +29,7 @@ Done when:
 
 If WPF can't keep up, stop and compare a composition-based window (WinUI or DirectComposition) before going further.
 
-## Step 2: Shell
+## Step 2: Shell (done)
 
 Everything in the mockup, in the real window, still with fake data.
 
@@ -42,7 +42,7 @@ Everything in the mockup, in the real window, still with fake data.
 
 Tests first for: outline, springs, layout, open/hover/pin logic, settings file (including missing and damaged).
 
-## Step 3: Music
+## Step 3: Music (done)
 
 - Title, artist, album, cover and position from Windows' media session for Apple Music
 - Split album out of the artist field (Apple Music joins them with a long dash)
@@ -53,7 +53,7 @@ Tests first for: outline, springs, layout, open/hover/pin logic, settings file (
 
 Tests first for: artist/album splitting, accent color, position while playing and paused.
 
-## Step 4: Claude and Codex
+## Step 4: Claude and Codex (done)
 
 - Claude: `~/.claude/statusline.py` also writes the 5-hour and weekly numbers to a small file, which the sidebar watches. The status line looks the same.
 - First job: log one real status line input to confirm the numbers are there.
@@ -68,7 +68,7 @@ Limits: Claude numbers only refresh from Claude Code. Claude in a background bro
 
 Tests first for: both file formats (including missing fields and half-written files), reset times, age text.
 
-## Step 5: Shelf
+## Step 5: Shelf (done)
 
 - Recent downloads and screenshots, with real thumbnails
 - Ignores unfinished downloads
@@ -79,14 +79,14 @@ Tests first for: both file formats (including missing fields and half-written fi
 
 Tests first for: ordering, unfinished files, files that were moved or deleted.
 
-## Step 6: System stats and timer
+## Step 6: System stats and timer (done)
 
 - CPU, RAM and GPU load from Windows counters
 - Timer: minus and plus buttons or scroll, a pill inside the widened bar drains while it runs, the bar hops and chimes when time's up. Ring time setting: 5 s, 15 s, 1 min, Hover.
 
 Tests first for: timer across sleep and wake, counter parsing.
 
-## Step 7: Finish
+## Step 7: Finish (done)
 
 - Item order, start with Windows, remaining settings
 - Installer: NSIS like Isotone, but per user with no admin prompt. Start menu entry, start with Windows, uninstaller.

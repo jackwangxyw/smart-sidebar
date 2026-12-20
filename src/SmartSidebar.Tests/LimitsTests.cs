@@ -78,7 +78,17 @@ public sealed class LimitsTests
     [Theory] // warns once on the way up, never for what it finds when it starts
     [InlineData(null, 95, Alert.None), InlineData(80.0, 89, Alert.None), InlineData(89.0, 90, Alert.High), InlineData(91.0, 95, Alert.None)]
     [InlineData(95.0, 100, Alert.Out), InlineData(50.0, 100, Alert.Out), InlineData(100.0, 100, Alert.None), InlineData(95.0, 3, Alert.None)]
-    public void Warnings(double? before, double now, Alert alert) => Assert.Equal(alert, Limits.Warning(before, now));
+    public void Warnings(double? before, double now, Alert alert) =>
+        Assert.Equal(alert, Limits.Warning(before is { } b ? Limits.FromClaude(Claude(b, 100, 1, 9000, -1)) : null, Limits.FromClaude(Claude(now, 100, 1, 9000))!, Now));
+
+    [Fact]
+    public void Warnings_after_a_reset_start_from_zero()
+    {
+        var old = Limits.FromClaude(Claude(97, -1, 1, 9000, -10));
+        Assert.Equal(Alert.None, Limits.Warning(old, Limits.FromClaude(Claude(4, 299, 1, 9000))!, Now));
+        Assert.Equal(Alert.High, Limits.Warning(old, Limits.FromClaude(Claude(92, 200, 1, 9000))!, Now));
+        Assert.Equal(Alert.None, Limits.Warning(Limits.FromClaude(Claude(50, 10, 1, 9000)), old!, Now)); // the new one is over already
+    }
 }
 
 public sealed class ClaudeTests

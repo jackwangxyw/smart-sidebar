@@ -14,6 +14,7 @@ sealed class Shelf : IDisposable
     readonly Dictionary<(string, DateTime), ImageSource?> pictures = [];
     string[] folders = [], kept = [];
     string? newest;
+    Settings? used;
     bool started, busy, again;
 
     /// <summary>The files to show, and how many are kept. 0 = these are recent files.</summary>
@@ -25,6 +26,8 @@ sealed class Shelf : IDisposable
 
     public void Use(Settings s)
     {
+        if (used is { } u && (u.Shelf, u.Folders, u.Downloads, u.Screenshots) == (s.Shelf, s.Folders, s.Downloads, s.Screenshots)) return;
+        used = s;
         kept = s.Shelf ?? [];
         string?[] wanted = [s.Downloads ? Files.Downloads : null, s.Screenshots ? Files.Screenshots : null, .. s.Folders ?? []];
         string[] now = [.. wanted.OfType<string>().Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase)];
@@ -69,19 +72,18 @@ sealed class Shelf : IDisposable
     }
 
     // Deleting the newest file makes an old one the newest, which isn't news.
-    static bool IsNew(string path) => DateTime.UtcNow - new[] { File.GetCreationTimeUtc(path), File.GetLastWriteTimeUtc(path) }.Max() < TimeSpan.FromMinutes(2);
+    static bool IsNew(string path) => DateTime.UtcNow - Recent.Arrived(new FileInfo(path)) < TimeSpan.FromMinutes(2);
 
+    // Only one refresh runs at a time, so nothing else uses the pictures meanwhile.
     ShelfFile Look(string path)
     {
         var key = (path, File.GetLastWriteTimeUtc(path));
-        ImageSource? picture;
-        lock (pictures)
-            if (!pictures.TryGetValue(key, out picture))
-            {
-                if (pictures.Count > 40) pictures.Clear();
-                pictures[key] = picture = Files.Thumbnail(path);
-            }
-        return new(path, Path.GetFileName(path), Files.Label(path), Files.Color(path), picture);
+        if (!pictures.TryGetValue(key, out var picture))
+        {
+            if (pictures.Count > 40) pictures.Clear();
+            pictures[key] = picture = Files.Thumbnail(path);
+        }
+        return ShelfFile.Of(path, picture);
     }
 
     public void Dispose() { foreach (var w in watchers) w.Dispose(); }

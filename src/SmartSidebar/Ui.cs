@@ -15,9 +15,9 @@ static class Ui
     public static readonly FontWeight Medium = FontWeights.Medium, Regular = FontWeights.Normal;
 
     public static readonly Brush Ink = Solid(0xf4f5f7), Dim = Solid(0x9a9da3), Faint = Solid(0x6a6f78), Track = Solid(0x323335), PillTrack = Solid(0x37383b),
-        Disc = Solid(0x1e1f21), Well = Solid(0x17181b), Chosen = Solid(0x34373d);
+        Disc = Solid(0x1e1f21), Well = Solid(0x17181b);
     public static readonly Color ClaudeOrange = Rgb(0xd97757), CodexLavender = Rgb(0xa67be2), SystemGreen = Rgb(0x4dfab4), TimerBlue = Rgb(0x4a9eff), ShelfGray = Rgb(0xc3cad6),
-        Green = Rgb(0x3ddc84), Amber = Rgb(0xffb020), Red = Rgb(0xff4b4b);
+        Green = Rgb(0x3ddc84), Amber = Rgb(0xffb020), Red = Rgb(0xff4b4b), Chosen = Rgb(0x34373d);
 
     public static Color Rgb(int hex) => Color.FromRgb((byte)(hex >> 16), (byte)(hex >> 8), (byte)hex);
     public static Brush Solid(int hex) => Solid(Rgb(hex));
@@ -48,6 +48,12 @@ static class Ui
 
     public static void Animate(IAnimatable on, DependencyProperty property, double to, double seconds, KeySpline curve, double delay = 0) =>
         on.BeginAnimation(property, new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromSeconds(delay), KeyFrames = { new SplineDoubleKeyFrame(to, TimeSpan.FromSeconds(seconds), curve) } });
+
+    public static void Scale(ScaleTransform on, double to, double seconds, KeySpline curve)
+    {
+        Animate(on, ScaleTransform.ScaleXProperty, to, seconds, curve);
+        Animate(on, ScaleTransform.ScaleYProperty, to, seconds, curve);
+    }
 
     public static void Animate(SolidColorBrush brush, Color to, double seconds) =>
         brush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(to, TimeSpan.FromSeconds(seconds)));
@@ -147,8 +153,7 @@ class Tap : Border
     void Press(double to)
     {
         if (pressed == 1) return;
-        Ui.Animate(scale, ScaleTransform.ScaleXProperty, to, 0.3, Ui.Pop);
-        Ui.Animate(scale, ScaleTransform.ScaleYProperty, to, 0.3, Ui.Pop);
+        Ui.Scale(scale, to, 0.3, Ui.Pop);
     }
 }
 
@@ -175,7 +180,7 @@ sealed class Ring : FrameworkElement
             value = Math.Clamp(value, 0, 100);
             if (value == percent) return;
             percent = value;
-            Ui.Animate(this, ShownProperty, value, 0.7, Ui.Glide);
+            Ui.Animate(this, ShownProperty, value, IsVisible ? 0.7 : 0, Ui.Glide); // animating out of sight would keep WPF busy for nothing
         }
     }
 
@@ -218,7 +223,7 @@ sealed class Rolling(double size) : StackPanel
             if (!char.IsAsciiDigit(text[i]) || !rebuild && text[i] == shown[i]) continue;
             var roll = (TranslateTransform)((Canvas)Children[i]).Children[0].RenderTransform;
             double to = -(text[i] - '0') * line;
-            if (rebuild) roll.Y = to; else Ui.Animate(roll, TranslateTransform.YProperty, to, 0.6, new(0.2, 0.9, 0.25, 1));
+            if (rebuild) roll.Y = to; else Ui.Animate(roll, TranslateTransform.YProperty, to, IsVisible ? 0.6 : 0, new(0.2, 0.9, 0.25, 1));
         }
         shown = text;
     }
@@ -271,7 +276,6 @@ sealed class Picture : FrameworkElement
             InvalidateVisual();
         }
     }
-    public Brush Fill { set { brush = value; InvalidateVisual(); } }
 
     protected override void OnRender(DrawingContext dc) => dc.DrawRoundedRectangle(brush, null, new(RenderSize), radius, radius);
 }

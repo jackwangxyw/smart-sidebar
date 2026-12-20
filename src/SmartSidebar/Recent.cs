@@ -16,7 +16,7 @@ static class Recent
             .Where(Finished).Take(count).Select(f => f.FullName)];
 
     // A file that was moved here keeps its old change date, one that was downloaded slowly its old creation date.
-    static DateTime Arrived(FileInfo f) => f.CreationTimeUtc > f.LastWriteTimeUtc ? f.CreationTimeUtc : f.LastWriteTimeUtc;
+    public static DateTime Arrived(FileInfo f) => f.CreationTimeUtc > f.LastWriteTimeUtc ? f.CreationTimeUtc : f.LastWriteTimeUtc;
 
     // Whoever is still writing it doesn't let others forbid that.
     static bool Finished(FileInfo f)

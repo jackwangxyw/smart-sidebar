@@ -64,5 +64,10 @@ sealed record Limits(Limits.Window? Five, Limits.Window? Week, DateTimeOffset At
     static string Left(TimeSpan t) => t.TotalHours >= 1 ? $"{(int)t.TotalHours}h {t.Minutes}m" : $"{Math.Max(1, (int)t.TotalMinutes)}m";
 
     /// <param name="before">Null when nothing was known, so starting up never warns.</param>
-    public static Alert Warning(double? before, double now) => before is not { } was ? Alert.None : now >= 100 && was < 100 ? Alert.Out : now >= High && was < High ? Alert.High : Alert.None;
+    public static Alert Warning(Limits? before, Limits now, DateTimeOffset time)
+    {
+        if (before?.Five is not { } old || now.Five is not { } five || five.Resets <= time) return Alert.None;
+        double was = old.Resets > time ? old.Percent : 0; // it has reset since
+        return five.Percent >= 100 && was < 100 ? Alert.Out : five.Percent >= High && was < High ? Alert.High : Alert.None;
+    }
 }

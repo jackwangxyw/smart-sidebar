@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 
 namespace SmartSidebar;
 
@@ -9,6 +10,7 @@ sealed class StripIcon : Tap
 {
     readonly TranslateTransform move = new();
     readonly ScaleTransform size = new();
+    readonly Grid face = new() { Width = 44, Height = 44, RenderTransformOrigin = new(0.5, 0.5) };
     readonly Ring? ring;
     readonly TextBlock caption = Ui.Text(14, 16, Ui.Medium, Ui.Ink).Tabular();
     readonly Picture? picture;
@@ -19,7 +21,6 @@ sealed class StripIcon : Tap
         this.Named(name);
         RenderTransform = new TransformGroup { Children = { size, move } };
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var face = new Grid { Width = 44, Height = 44 };
         if (icon == null) face.Children.Add(picture = new Picture { Radius = 14 });
         else
         {
@@ -42,13 +43,11 @@ sealed class StripIcon : Tap
     /// <summary>Grows and shrinks four times, for a timer that ends while the strip is open.</summary>
     public void Throb()
     {
-        var beat = new System.Windows.Media.Animation.DoubleAnimation(1, 1.22, TimeSpan.FromMilliseconds(210))
+        var beat = new DoubleAnimation(1, 1.22, TimeSpan.FromMilliseconds(210))
         {
-            AutoReverse = true, RepeatBehavior = new(4), FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop,
-            EasingFunction = new System.Windows.Media.Animation.SineEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseInOut },
+            AutoReverse = true, RepeatBehavior = new(4), FillBehavior = FillBehavior.Stop,
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
         };
-        var face = (Grid)((StackPanel)Child).Children[0];
-        face.RenderTransformOrigin = new(0.5, 0.5);
         var scale = new ScaleTransform();
         face.RenderTransform = scale;
         scale.BeginAnimation(ScaleTransform.ScaleXProperty, beat);
@@ -118,10 +117,11 @@ sealed class SidebarView : Canvas
     }
 
     /// <returns>Something is still fading.</returns>
-    public bool Draw(Motion m, Side side, double width, double seconds, Func<Alert, Brush> color)
+    public bool Draw(Motion m, Side side, double seconds)
     {
+        const double width = Motion.Reach;
         bool right = side == Side.Right, fading = false;
-        contents.Clip = body.Draw(m, u => right ? width - u : u, color);
+        contents.Clip = body.Draw(m, u => right ? width - u : u);
 
         double edge = m.ContentEdge;
         Music.Grow(Math.Clamp(Math.Min(m.Grow.X, (m.BubbleBottom.X - m.BubbleTop.X - 94) / 308), 0, 1)); // so the cover can't outgrow the bubble
@@ -130,7 +130,7 @@ sealed class SidebarView : Canvas
         for (int i = 0; i < Panels.Length; i++)
         {
             double w = Panels[i].Box.W;
-            Show(Panels[i], m.Active == i && !m.Settings && !m.Hidden && m.BubbleW.X - m.Inset.X > w * 0.8, m.Inset.X - (edge - w));
+            Show(Panels[i], m.Active == i && m.BubbleW.X - m.Inset.X > w * 0.8, m.Inset.X - (edge - w));
             Icons[i].Place(m.Items[i], right ? width - Motion.Strip : 0);
         }
         Show(Pocket, m.Pocket && m.BubbleW.X > Pocket.Box.W * 0.6);
@@ -145,12 +145,15 @@ sealed class SidebarView : Canvas
 
     sealed class Body : FrameworkElement
     {
+        static readonly Brush Green = Ui.Solid(Ui.Green), Amber = Ui.Solid(Ui.Amber), Orange = Ui.Solid(Ui.ClaudeOrange), Red = Ui.Solid(Ui.Red), Blue = Ui.Solid(Ui.TimerBlue);
+        static Brush PillColor(Alert alert) => alert switch { Alert.Done => Green, Alert.Ask => Amber, Alert.High => Orange, Alert.Out => Red, _ => Blue };
+
         readonly DrawingVisual visual = new();
         public Body() => AddVisualChild(visual);
         protected override int VisualChildrenCount => 1;
         protected override Visual GetVisualChild(int index) => visual;
 
-        public Geometry Draw(Motion m, Func<double, double> toX, Func<Alert, Brush> color)
+        public Geometry Draw(Motion m, Func<double, double> toX)
         {
             var shape = new StreamGeometry();
             using (var context = shape.Open()) m.Outline(toX, new PathWriter(context));
@@ -164,7 +167,7 @@ sealed class SidebarView : Canvas
             dc.DrawRoundedRectangle(Ui.PillTrack, null, new(x, p.Top, p.Thick, p.Length), r, r);
             dc.Pop();
             dc.PushOpacity(p.DrainOpacity);
-            dc.DrawRoundedRectangle(color(p.Alert), null, new(x, p.DrainTop, p.Thick, p.DrainLength), r, r);
+            dc.DrawRoundedRectangle(PillColor(p.Alert), null, new(x, p.DrainTop, p.Thick, p.DrainLength), r, r);
             dc.Pop();
             return shape;
         }

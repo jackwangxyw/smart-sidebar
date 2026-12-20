@@ -18,6 +18,7 @@ sealed class SettingsPanel : Panel
     readonly Choice<double> ring = new([("5 s", 5), ("15 s", 15), ("1 min", 60), ("Hover", 0)]);
     readonly Slide height = new(0.08, 0.92);
     readonly Border monitors = new();
+    Choice<string>? monitor;
     readonly Switch fullscreen = new("Hide for fullscreen apps"), startup = new("Start with Windows"), downloads = new("Recent downloads"), screenshots = new("Recent screenshots"), sound = new("Sound");
     readonly Canvas rows = new() { Width = Inner, Height = RowHeight * Names.Length };
     readonly Dictionary<ItemId, Switch> items = [];
@@ -108,20 +109,21 @@ sealed class SettingsPanel : Panel
         }
     }
 
-    void Change(Settings to) { bool order = to.Order != settings.Order; Show(to); if (order) PlaceRows(true); Changed?.Invoke(to); }
+    void Change(Settings to) { bool order = to.Order != settings.Order; Changed?.Invoke(to); if (order) PlaceRows(true); } // the window calls Show
 
     public void Show(Settings s)
     {
         settings = s;
         side.Value = s.Side; up.Value = s.Up; height.Value = s.Up; ring.Value = s.RingSeconds;
         fullscreen.On = s.HideForFullscreen; downloads.On = s.Downloads; screenshots.On = s.Screenshots; sound.On = s.Sound;
+        if (monitor != null) monitor.Value = s.Monitor ?? "";
         foreach (var (id, row) in items) row.On = s.IsOn(id);
         if (dragged == null) PlaceRows(false);
         folders.Children.Clear();
         foreach (string folder in s.Folders ?? [])
         {
-            string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder));
-            var text = Ui.Text(13, 16, Ui.Regular, Ui.Ink, name.Length > 0 ? name : folder);
+            string name = Files.FolderName(folder);
+            var text = Ui.Text(13, 16, Ui.Regular, Ui.Ink, name);
             (text.Width, text.VerticalAlignment, text.HorizontalAlignment) = (240, VerticalAlignment.Center, HorizontalAlignment.Left);
             var remove = new Tap(new Icon("x", 11, 1.8, Ui.Dim)) { HorizontalAlignment = HorizontalAlignment.Right }.Size(28, 28).Named("Remove " + name);
             remove.Click += () => Change(settings with { Folders = [.. settings.Folders!.Where(f => f != folder)] });
@@ -132,9 +134,8 @@ sealed class SettingsPanel : Panel
     /// <summary>Monitors from left to right.</summary>
     public void ShowMonitors(IReadOnlyList<Screen> screens)
     {
-        var choice = new Choice<string>([("Main", ""), .. screens.Select((s, i) => ($"{i + 1}", s.Id))]) { Value = settings.Monitor ?? "" };
-        choice.Picked += v => Change(settings with { Monitor = v.Length > 0 ? v : null });
-        monitors.Child = choice;
+        monitors.Child = monitor = new([("Main", ""), .. screens.Select((s, i) => ($"{i + 1}", s.Id))]) { Value = settings.Monitor ?? "" };
+        monitor.Picked += v => Change(settings with { Monitor = v.Length > 0 ? v : null });
     }
 
     void PlaceRows(bool slide)
@@ -196,7 +197,7 @@ sealed class SettingsPanel : Panel
                 foreach (var (v, fill, text) in options)
                 {
                     bool on = v.Equals(value);
-                    Ui.Animate(fill, on ? Ui.Rgb(0x34373d) : Color.FromArgb(0, 0x34, 0x37, 0x3d), 0.2);
+                    Ui.Animate(fill, on ? Ui.Chosen : Color.FromArgb(0, Ui.Chosen.R, Ui.Chosen.G, Ui.Chosen.B), 0.2);
                     text.Foreground = on ? Ui.Ink : Ui.Dim;
                 }
             }
@@ -237,7 +238,7 @@ sealed class SettingsPanel : Panel
     /// <summary>A row with a name and an on/off switch. Clicking anywhere on it flips it, and the ones with an icon can be dragged.</summary>
     sealed class Switch : Grid
     {
-        readonly SolidColorBrush track = new(Ui.Rgb(0x34373d)), knob = new(Ui.Rgb(0x9ba0a8));
+        readonly SolidColorBrush track = new(Ui.Chosen), knob = new(Ui.Rgb(0x9ba0a8));
         readonly TranslateTransform move = new();
         bool on, dragging;
         Point? pressed;
@@ -280,7 +281,7 @@ sealed class SettingsPanel : Panel
                 if (on == value) return;
                 on = value;
                 Ui.Animate(move, TranslateTransform.XProperty, on ? 16 : 0, 0.35, Ui.Pop);
-                Ui.Animate(track, on ? Ui.Rgb(0xf4f5f7) : Ui.Rgb(0x34373d), 0.2);
+                Ui.Animate(track, on ? Ui.Rgb(0xf4f5f7) : Ui.Chosen, 0.2);
                 Ui.Animate(knob, on ? Colors.Black : Ui.Rgb(0x9ba0a8), 0.2);
             }
         }

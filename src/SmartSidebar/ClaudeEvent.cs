@@ -1,4 +1,3 @@
-using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -25,7 +24,7 @@ sealed record ClaudeEvent(bool Done, string Folder, int Process)
     {
         get
         {
-            string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(Folder)), place = name.Length > 0 ? name : Folder;
+            string place = Files.FolderName(Folder);
             return (Done ? "Finished" : "Needs you") + (place.Length > 0 ? " in " + place : "");
         }
     }

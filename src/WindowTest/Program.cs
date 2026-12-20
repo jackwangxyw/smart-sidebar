@@ -6,7 +6,7 @@ using System.Windows.Media.Imaging;
 using SmartSidebar;
 using WindowTest;
 
-// WindowTest <sidebar exe, or - for pretend data> <output folder> <smooth|idle|clicks|focus|desktops|look|front|use|explorer|real|finish> [left edge of the monitor to use]
+// WindowTest <sidebar exe, or - for pretend data> <output folder> <smooth|idle|clicks|focus|desktops|look|front|use|explorer|real|finish|soak|ticking> [left edge of the monitor to use]
 // Covers the monitor with a plain window, simulates the mouse and keyboard, prints results.
 // WindowTest - - bench --panel on   runs the sidebar with pretend data and a panel to set things off.
 // WindowTest - - places   needs neither mouse nor focus, so it can run while somebody uses the PC.
@@ -29,7 +29,7 @@ static class Program
         var screens = Native.AllScreens();
         screen = args.Length > 3 ? screens.Single(s => s.Left == int.Parse(args[3])) : Screens.Pick(screens, null)!;
         model = NewModel();
-        Action test = args[2] switch { "smooth" => Smooth, "idle" => Idle, "clicks" => Clicks, "focus" => Focus, "desktops" => Desktops, "look" => Look, "front" => Front, "use" => Use, "explorer" => Explorer, "real" => Real, "finish" => Finish, _ => throw new ArgumentException(args[2]) };
+        Action test = args[2] switch { "smooth" => Smooth, "idle" => Idle, "clicks" => Clicks, "focus" => Focus, "desktops" => Desktops, "look" => Look, "front" => Front, "use" => Use, "explorer" => Explorer, "real" => Real, "finish" => Finish, "soak" => Soak, "ticking" => Ticking, _ => throw new ArgumentException(args[2]) };
 
         Win.SetThreadExecutionState(0x80000000 | 1 | 2); // keep the screen on while this runs
         Win.timeBeginPeriod(1);
@@ -193,6 +193,45 @@ static class Program
         bar.Process.Refresh();
         var used = bar.Process.TotalProcessorTime - cpu;
         Check(used / clock.Elapsed < 0.001, $"idle for {clock.Elapsed.TotalSeconds:F0} s used {used.TotalMilliseconds:F0} ms of CPU ({used / clock.Elapsed * 100:F3}% of one core), memory {bar.Process.PrivateMemorySize64 / 1048576} MB");
+    }
+
+    // A running timer redraws its pill twice a second with the bar closed. Everything else about it is out of sight. Five items, Codex isn't there.
+    static void Ticking()
+    {
+        using var bar = new Sidebar("--frames", Path.Combine(outDir, "frames.csv"));
+        void Cpu(string what)
+        {
+            bar.Process.Refresh(); var cpu = bar.Process.TotalProcessorTime; Thread.Sleep(20_000); bar.Process.Refresh();
+            Console.WriteLine($"      {what}: {(bar.Process.TotalProcessorTime - cpu).TotalMilliseconds / 200:F2}% of one core");
+        }
+        Cpu("closed");
+        double row = ItemV(5) - 43;
+        Move(1, MidV); Thread.Sleep(150); Move(34, row); Thread.Sleep(1200);
+        Move(68 + 262 - 229, row + 20); Thread.Sleep(200); Win.Click(); Thread.Sleep(1000); Picture("ticking-open");
+        Cpu("timer running, open");
+        Away(); Thread.Sleep(1500); Picture("ticking"); Cpu("timer running, closed");
+    }
+
+    // Opens everything again and again for 10 minutes. Memory and handles must level off.
+    static void Soak()
+    {
+        using var bar = new Sidebar();
+        double megabytes = 0, handles = 0;
+        for (var clock = Stopwatch.StartNew(); clock.Elapsed.TotalMinutes < 10;)
+        {
+            for (var minute = Stopwatch.StartNew(); minute.Elapsed.TotalMinutes < 1;)
+            {
+                Move(1, MidV); Thread.Sleep(150);
+                for (int i = 1; i < 6; i++) { Move(34, ItemV(i) + (i < 2 ? 43 : -43)); Thread.Sleep(350); }
+                Move(34, ItemV(0) + 43); Thread.Sleep(350);
+                Move(900, MidV); Thread.Sleep(700);
+            }
+            bar.Process.Refresh();
+            var (m, h) = (bar.Process.PrivateMemorySize64 / 1048576.0, bar.Process.HandleCount);
+            if (clock.Elapsed.TotalMinutes is > 3 and < 4.5) (megabytes, handles) = (m, h);
+            Console.WriteLine($"      {clock.Elapsed.TotalMinutes:F0} min: {m:F0} MB, {h} handles, {Win.GetGuiResources(bar.Process.Handle, 0)} GDI, {Win.GetGuiResources(bar.Process.Handle, 1)} USER, {bar.Process.TotalProcessorTime.TotalSeconds:F0} s CPU");
+            if (clock.Elapsed.TotalMinutes > 9.5) Check(m < megabytes * 1.15 && h < handles * 1.1, "memory and handles levelled off");
+        }
     }
 
     // ---------- click-through ----------

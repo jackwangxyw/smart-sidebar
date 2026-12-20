@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace SmartSidebar;
 
 /// <summary>How busy CPU, RAM and GPU are, in percent.</summary>
-sealed class Load : IDisposable
+sealed class Load
 {
     [StructLayout(LayoutKind.Sequential)] struct MemoryStatus { public int Size; public uint Percent; public ulong A, B, C, D, E, F, G; }
     [StructLayout(LayoutKind.Sequential)] struct CounterItem { public nint Name; public uint Status; public double Value; }
@@ -14,7 +14,6 @@ sealed class Load : IDisposable
     [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern uint PdhAddEnglishCounterW(nint query, string path, nint data, out nint counter);
     [DllImport("pdh.dll")] static extern uint PdhCollectQueryData(nint query);
     [DllImport("pdh.dll")] static extern uint PdhGetFormattedCounterArrayW(nint counter, uint format, ref int bytes, out int count, nint items);
-    [DllImport("pdh.dll")] static extern uint PdhCloseQuery(nint query);
     const uint AsDouble = 0x200, MoreData = 0x800007D2, NoData = 0x800007D5, NoInstance = 0x800007D1, BadData = 0xC0000BC6, NoObject = 0xC0000BB8;
 
     readonly nint query, gpu;
@@ -88,6 +87,4 @@ sealed class Load : IDisposable
 
     /// <param name="kernel">Includes the idle time, that's how Windows counts it.</param>
     public static double Busy(long idle, long kernel, long user) => kernel + user <= 0 ? 0 : Math.Clamp(100.0 * (kernel + user - idle) / (kernel + user), 0, 100);
-
-    public void Dispose() => PdhCloseQuery(query);
 }

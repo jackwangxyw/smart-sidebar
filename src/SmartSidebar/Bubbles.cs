@@ -62,7 +62,7 @@ sealed class MusicPanel : Panel
     readonly Icon playIcon = new("play", 18);
     readonly Tap previous, play, next;
     readonly DispatcherTimer tick = new() { Interval = TimeSpan.FromMilliseconds(200) };
-    double column = 100, size = -1, scrubUntil = double.MinValue;
+    double column = 100, size, scrubUntil = double.MinValue;
     bool big;
 
     public event Action? PlayPause, BigClicked;
@@ -92,7 +92,6 @@ sealed class MusicPanel : Panel
         lineHit.MouseLeftButtonUp += (_, e) => JumpTo(e.GetPosition(lineHit).X / lineHit.Width * (player.Track?.Length ?? 0));
         tick.Tick += (_, _) => ShowPosition();
         Refresh();
-        Grow(0);
     }
 
     static Tap Button(string icon, string name, Action click) => Button(new Icon(icon, 18), name, click);
@@ -117,7 +116,7 @@ sealed class MusicPanel : Panel
         column = t == null ? 100 : Math.Clamp(Math.Max(Ui.Width(t.Title, 13.5, Ui.Medium), Ui.Width(t.Artist, 11.5, Ui.Regular)), 100, 170); // the small bubble is as wide as its text
         playIcon.Shown = player.Playing ? "pause" : "play";
         scrub.Width = column;
-        double was = size; size = -1; Grow(Math.Max(0, was));
+        Lay();
         ShowPosition();
         Turned();
     }
@@ -127,6 +126,12 @@ sealed class MusicPanel : Panel
     {
         if (m == size) return;
         size = m;
+        Lay();
+    }
+
+    void Lay()
+    {
+        double m = size;
         cover.Size(60 + 182 * m, 60 + 182 * m);
         cover.Radius = 19 + 5 * m;
         // the two layouts trade places while nothing of them shows, so text never crosses the cover
@@ -306,7 +311,7 @@ sealed class TimerPanel : Panel
 /// <summary>Opens out of the bar when a file touches it.</summary>
 sealed class PocketPanel : Panel
 {
-    readonly Border slot = new() { Width = 66, Height = 66, CornerRadius = new(24), BorderThickness = new(4), BorderBrush = new SolidColorBrush(Ui.Rgb(0x323335)), RenderTransformOrigin = new(0.5, 0.5), RenderTransform = new ScaleTransform(0.5, 0.5) };
+    readonly Border slot = new() { Width = 66, Height = 66, CornerRadius = new(24), BorderThickness = new(4), BorderBrush = Ui.Track, RenderTransformOrigin = new(0.5, 0.5), RenderTransform = new ScaleTransform(0.5, 0.5) };
     readonly TextBlock label = Ui.Text(11.5, 14, Ui.Medium, Ui.Ink, "Drop to keep");
 
     public PocketPanel()
@@ -321,12 +326,12 @@ sealed class PocketPanel : Panel
     protected override void Turned()
     {
         if (On) label.Text = "Drop to keep";
-        foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) Ui.Animate((ScaleTransform)slot.RenderTransform, p, On ? 1 : 0.5, 0.4, Ui.Pop);
+        Ui.Scale((ScaleTransform)slot.RenderTransform, On ? 1 : 0.5, 0.4, Ui.Pop);
     }
 
     /// <summary>The file flies from the mouse into the slot, then into the edge.</summary>
     /// <param name="away">Toward the edge: 1 = right, -1 = left.</param>
-    public void Swallow(FrameworkElement tile, Point from, int away, string text)
+    public async void Swallow(FrameworkElement tile, Point from, int away, string text)
     {
         label.Text = text;
         var move = new TranslateTransform(from.X - 62, from.Y - 53);
@@ -336,26 +341,22 @@ sealed class PocketPanel : Panel
         Add(tile, 35, 26);
         var snap = new System.Windows.Media.Animation.KeySpline(0.2, 1.3, 0.4, 1);
         Ui.Animate(move, TranslateTransform.XProperty, 0, 0.3, snap); Ui.Animate(move, TranslateTransform.YProperty, 0, 0.3, snap);
-        Ui.Animate(scale, ScaleTransform.ScaleXProperty, 1, 0.3, snap); Ui.Animate(scale, ScaleTransform.ScaleYProperty, 1, 0.3, snap);
-        var later = new DispatcherTimer { Interval = TimeSpan.FromSeconds(0.64) };
-        later.Tick += (_, _) =>
-        {
-            later.Stop();
-            var pull = new System.Windows.Media.Animation.KeySpline(0.5, 0, 0.9, 0.4);
-            Ui.Animate(move, TranslateTransform.XProperty, away * 70, 0.26, pull);
-            Ui.Animate(scale, ScaleTransform.ScaleXProperty, 0.35, 0.26, pull); Ui.Animate(scale, ScaleTransform.ScaleYProperty, 0.35, 0.26, pull);
-            Ui.Animate(tile, OpacityProperty, 0, 0.26, pull);
-            var gone = new DispatcherTimer { Interval = TimeSpan.FromSeconds(0.3) };
-            gone.Tick += (_, _) => { gone.Stop(); Children.Remove(tile); };
-            gone.Start();
-        };
-        later.Start();
+        Ui.Scale(scale, 1, 0.3, snap);
+        await Task.Delay(640);
+        var pull = new System.Windows.Media.Animation.KeySpline(0.5, 0, 0.9, 0.4);
+        Ui.Animate(move, TranslateTransform.XProperty, away * 70, 0.26, pull);
+        Ui.Scale(scale, 0.35, 0.26, pull);
+        Ui.Animate(tile, OpacityProperty, 0, 0.26, pull);
+        await Task.Delay(300);
+        Children.Remove(tile);
     }
 }
 
 /// <param name="Label">Shown when there is no picture, like PDF.</param>
 sealed record ShelfFile(string Path, string Name, string Label, Color Color, ImageSource? Picture)
 {
+    public static ShelfFile Of(string path, ImageSource? picture = null) => new(path, System.IO.Path.GetFileName(path), Files.Label(path), Files.Color(path), picture);
+
     public FrameworkElement Tile(double size = 54)
     {
         if (Picture != null) return new Picture { Image = Picture, Radius = size / 3 }.Size(size, size);
@@ -371,7 +372,7 @@ sealed class ShelfPanel : Panel
     readonly Tap clear = new(Ui.Text(13.5, 17, Ui.Regular, Ui.Dim, "Clear"), pressed: 0.95);
     readonly List<Tile> tiles = [];
     string text = "";
-    bool dropping;
+    bool dropping, kept;
 
     public event Action? Clear;
     /// <summary>The user started dragging a file out of the shelf.</summary>
@@ -394,18 +395,22 @@ sealed class ShelfPanel : Panel
         {
             if (dropping == value) return;
             dropping = value;
-            title.Text = value ? "Drop to keep it here" : text;
-            clear.Visibility = value || !kept ? Visibility.Hidden : Visibility.Visible;
+            Label();
         }
     }
-    bool kept;
+
+    void Label()
+    {
+        title.Text = dropping ? "Drop to keep it here" : text;
+        clear.Visibility = kept && !dropping ? Visibility.Visible : Visibility.Hidden;
+    }
 
     /// <param name="count">How many files are kept. 0 = these are recent files.</param>
     public void Show(IReadOnlyList<ShelfFile> files, int count)
     {
         kept = count > 0;
         text = kept ? $"{count} on the shelf" : files.Count > 0 ? "Recent files" : "Drop a file here to keep it handy";
-        if (!dropping) { title.Text = text; clear.Visibility = kept ? Visibility.Visible : Visibility.Hidden; }
+        Label();
         var old = tiles.ToList();
         tiles.Clear();
         foreach (var f in files.Take(4))
@@ -416,7 +421,7 @@ sealed class ShelfPanel : Panel
             tiles.Add(t);
         }
         foreach (var t in old) Children.Remove(t);
-        for (int i = 0; i < tiles.Count; i++) tiles[i].Fan(On, i, true);
+        Turned();
     }
 
     protected override void Turned() { for (int i = 0; i < tiles.Count; i++) tiles[i].Fan(On, i, true); }
@@ -428,6 +433,7 @@ sealed class ShelfPanel : Panel
         readonly TextBlock name;
         public readonly ShelfFile File;
         Point? pressed;
+        (bool, int)? fanned;
 
         public Tile(ShelfFile file, Action drag)
         {
@@ -458,6 +464,8 @@ sealed class ShelfPanel : Panel
         /// <summary>Spread out in a row, or stacked.</summary>
         public void Fan(bool open, int i, bool animate)
         {
+            if (fanned == (open, i)) return;
+            fanned = (open, i);
             SetZIndex(this, 9 - i);
             double x = open ? i * 66 : i * 5, angle = open ? 0 : (i - 1) * 7, delay = open ? i * 0.035 + 0.06 : 0;
             if (!animate) { (move.X, turn.Angle, name.Opacity) = (x, angle, open ? 1 : 0); return; }

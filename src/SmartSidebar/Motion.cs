@@ -13,9 +13,6 @@ public sealed class Item(ItemSize bubble, double y)
     public readonly Spring Y = new(y), Show = new(0), Size = new(1);
 }
 
-/// <summary>Which of the items have a special part in the motion.</summary>
-public sealed record Roles(int Music = 0, int Claude = 1, int Shelf = 4, int Timer = 5);
-
 public enum Alert { None, Done, Ask, High, Out, Timer }
 
 /// <summary>The colored pill inside the widened bar. U is its middle, measured from the screen edge.</summary>
@@ -29,13 +26,13 @@ public sealed class Motion
     // The test bench's defaults
     const double Stiffness = 340, Bounce = 0.3, BarWidth = 6, BarLength = 130, OpenDelay = 0.040, CloseDelay = 0.220;
     const double PillLength = 44, PillWidth = 10, HopSpeed = 310, Hump = 58, HumpRound = 64;
+    const int ClaudeItem = (int)ItemId.Claude, ShelfItem = (int)ItemId.Shelf, TimerItem = (int)ItemId.Timer;
     const double Pitch = 86, Pad = 20, Margin = 40, GearRoom = 82, Tick = 1.0 / 240;
     public const double Curve = 36, Strip = 68, GearU = Strip / 2; // GearU: gear center to the edge, and the radius of the curve around it
     public const double Reach = 400; // widest bubble plus the strip, with room for the bounce
     public static readonly ItemSize SettingsSize = new(340, 436), PocketSize = new(124, 130);
 
     double height, up;
-    readonly Roles roles;
     readonly Spring[] springs;
     double now;
     double? enterTime, leaveTime, eatTime, ringTime, claudeTime; // NaN = starts with the next frame
@@ -75,9 +72,9 @@ public sealed class Motion
     /// <summary>The ringing timer landed and wants to be heard.</summary>
     public event Action? Chime;
 
-    public Motion(ItemSize[] bubbles, double height, double up, Roles? roles = null)
+    public Motion(ItemSize[] bubbles, double height, double up)
     {
-        (this.height, this.up, this.roles) = (height, up, roles ?? new());
+        (this.height, this.up) = (height, up);
         Items = [.. bubbles.Select(b => new Item(b, height / 2))];
         Order = [.. Enumerable.Range(0, Items.Length)];
         springs = [StripW, Top, Bottom, BubbleW, BubbleTop, BubbleBottom, GearCurve, Grow, Inset, Round, SettingsFade, .. Items.SelectMany(i => new[] { i.Y, i.Show, i.Size })];
@@ -89,7 +86,6 @@ public sealed class Motion
     // ---------- what the app can do to it ----------
 
     public void Click(int item) => Pinned = Pinned == item ? null : item;
-    public void Pin(int? item) => Pinned = item;
 
     public bool Settings
     {
@@ -116,7 +112,7 @@ public sealed class Motion
 
     public void Ring()
     {
-        if (Open) return;
+        if (Open || !Items[TimerItem].Available) return;
         ringTime = double.NaN;
         (ballX, ballV, ballRest, kicks) = (0, HopSpeed, 0, 0);
     }
@@ -125,7 +121,7 @@ public sealed class Motion
     public void Drop() { Carrying = false; eatTime = double.NaN; BubbleW.V += 260; }
 
     /// <summary>A download landed: a bump runs down the bar.</summary>
-    public void Gulp() { if (!Open) gulp = 0; }
+    public void Gulp() { if (!Open && Items[ShelfItem].Available) gulp = 0; }
 
     /// <summary>Slides out of the screen and stays out, for fullscreen apps and for changing sides or monitors.</summary>
     public bool Hidden
@@ -157,7 +153,7 @@ public sealed class Motion
     // ---------- what the app needs to know ----------
 
     /// <summary>The item whose bubble is or should be showing.</summary>
-    public int? Active => !Pocket && (Open ? Hover ?? Pinned : Pinned) is { } i && Items[i].Available ? i : null;
+    public int? Active => !settings && !hidden && !Pocket && (Open ? Hover ?? Pinned : Pinned) is { } i && Items[i].Available ? i : null;
     public bool BubbleShows => BubbleW.X > StripW.X + 0.5;
     /// <summary>Only a pinned bubble is showing, with the bar tucked in behind it.</summary>
     public bool Alone => Pinned != null && !Open && !settings;
@@ -169,7 +165,7 @@ public sealed class Motion
     double Shove => Alone ? ballX * 0.4 : 0;
     double Hop => Alone || Open ? 0 : ballX; // the whole bar hops, and gets shorter while it's out
     public double HopHeight => ballX;
-    bool ShowsTimer => TimerRunning && Showing == Alert.None && (Open || Pinned != roles.Timer);
+    bool ShowsTimer => TimerRunning && Items[TimerItem].Available && Showing == Alert.None && (Open || Pinned != TimerItem);
     bool ShowsPill => !Pocket && (Showing != Alert.None || ShowsTimer);
 
     /// <summary>How long until it needs to be drawn again. Zero = every frame, null = not until something happens.</summary>
@@ -263,7 +259,7 @@ public sealed class Motion
             Open = true; enterTime = leaveTime = null; Hover = null; lockV = null;
             if (Showing != Alert.None)
             {
-                Hover = Showing == Alert.Timer ? roles.Timer : roles.Claude;
+                Hover = Showing == Alert.Timer ? TimerItem : ClaudeItem;
                 lockV = Mouse!.Value.V;
                 if (Showing == Alert.Timer) StopRinging(); else claude = Alert.None;
             }
@@ -278,7 +274,7 @@ public sealed class Motion
             leaveTime ??= now;
             if (now - leaveTime > CloseDelay) { Open = false; Hover = null; leaveTime = null; return; }
         }
-        if (Carrying) { if (Items[roles.Shelf].Available) Hover = roles.Shelf; return; }
+        if (Carrying) { if (Items[ShelfItem].Available) Hover = ShelfItem; return; }
         if (Hold || !inStrip || Mouse is not { } m || m.U > Strip) return;
         if (lockV is { } from) { if (Math.Abs(m.V - from) < 24) return; lockV = null; }
         int? near = null;
@@ -291,7 +287,7 @@ public sealed class Motion
     // swallow the file. The icon strip never opens. True means the pocket owns the bar right now.
     bool SenseFile()
     {
-        if (Open || Pinned == roles.Shelf) return false;
+        if (Open || Pinned == ShelfItem) return false;
         if (eatTime is { } since)
         {
             if (now - since > 0.7) { eatTime = null; Pocket = false; full = true; StripW.V += 190; }
@@ -302,7 +298,7 @@ public sealed class Motion
             if (InStrip(4) || BubbleW.X > StripW.X + 8) return true; // the mouse is still there after the drop, don't pop open
             full = false;
         }
-        if (!Carrying || !Items[roles.Shelf].Available) { Pocket = false; return false; }
+        if (!Carrying || !Items[ShelfItem].Available) { Pocket = false; return false; }
         if (Pocket) Pocket = InBubble(24);
         else if (InStrip(10) || Pinned != null && InBubble(10)) OpenPocket();
         return true;
@@ -374,7 +370,7 @@ public sealed class Motion
         {
             StripW.Target = hidden ? 0 : Open ? Strip : idle;
             (Top.Target, Bottom.Target) = Open ? strip : bar;
-            if (!hidden && Active is { } active)
+            if (Active is { } active)
             {
                 var it = Items[active];
                 var (a, b) = BubblePlace(it, strip);
@@ -413,7 +409,7 @@ public sealed class Motion
     // How strongly a file pulls on the bar, 0 to 1.
     double Lure((double Top, double Bottom) bar)
     {
-        if (!Carrying || !Items[roles.Shelf].Available || Open || Pocket || eatTime != null || full || Pinned != null || settings || Mouse is not { } m) return 0;
+        if (!Carrying || !Items[ShelfItem].Available || Open || Pocket || eatTime != null || full || Pinned != null || settings || Mouse is not { } m) return 0;
         double beside = Math.Max(0, Math.Max(bar.Top - m.V, m.V - bar.Bottom)), far = Math.Sqrt(m.U * m.U + beside * beside);
         return Math.Clamp(1 - far / 360, 0, 1);
     }

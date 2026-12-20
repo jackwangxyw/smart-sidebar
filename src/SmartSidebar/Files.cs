@@ -20,6 +20,9 @@ static class Files
         return type.Length is > 0 and <= 5 ? type : "FILE";
     }
 
+    /// <summary>The whole path for a drive, which has no name.</summary>
+    public static string FolderName(string folder) => Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)) is { Length: > 0 } name ? name : folder;
+
     public static Color Color(string path) => Label(path) switch
     {
         "PDF" => Ui.Rgb(0xff7d6b),

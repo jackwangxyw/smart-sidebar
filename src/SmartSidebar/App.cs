@@ -17,13 +17,13 @@ sealed class App : Application
     readonly Countdown timer = new(Seconds);
     readonly SidebarWindow bar;
     readonly AppleMusic music;
-    readonly Load load = new();
+    Load? load;
     readonly Shelf shelf = new();
     readonly DispatcherTimer save = new() { Interval = TimeSpan.FromMilliseconds(500) }, second = new() { Interval = TimeSpan.FromSeconds(1) }, limitReset = new();
     readonly CancellationTokenSource quitting = new();
     FileSystemWatcher? limitsWatcher;
     Limits? claude, codex;
-    bool claudeRuns, codexRuns, looking;
+    bool claudeRuns, codexRuns, looking, measuring;
     readonly HashSet<nint> claudeWindows = []; // where Claude is waiting
     nint newestWindow;
     bool waiting;
@@ -55,7 +55,7 @@ sealed class App : Application
         {
             second.IsEnabled = on;
             if (!on) return;
-            load.Begin();
+            ReadLoad(first: true);
             music.ReadPosition();
             LookForApps();
             shelf.Refresh();
@@ -93,7 +93,6 @@ sealed class App : Application
         if (save.IsEnabled) Save();
         limitsWatcher?.Dispose();
         shelf.Dispose();
-        load.Dispose();
         base.OnExit(e);
     }
 
@@ -103,10 +102,25 @@ sealed class App : Application
     int seconds;
     void EachSecond()
     {
-        var (cpu, ram, gpu) = load.Read();
-        bar.ShowLoad(cpu, ram, gpu);
+        ReadLoad();
         music.ReadPosition();
         if (++seconds % 3 == 0) LookForApps();
+    }
+
+    // Counting what every program does on the GPU takes too long for the thread that draws.
+    async void ReadLoad(bool first = false)
+    {
+        if (measuring) return;
+        measuring = true;
+        var now = await Task.Run(() =>
+        {
+            load ??= new();
+            if (!first) return load.Read();
+            load.Begin(); // the numbers start counting here
+            return ((double Cpu, double Ram, double Gpu)?)null;
+        });
+        measuring = false;
+        if (now is { } n) bar.ShowLoad(n.Cpu, n.Ram, n.Gpu);
     }
 
     // ---------- Claude and Codex ----------
@@ -131,12 +145,10 @@ sealed class App : Application
         try { using var reader = new StreamReader(new FileStream(Path.Combine(Data, LimitsFile), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)); text = reader.ReadToEnd(); }
         catch (IOException) { return; } // not there yet, or being swapped, which comes with another event
         if (Limits.FromClaude(text) is not { } now) return;
-        var before = claude?.Show(DateTimeOffset.Now).Now;
-        // after a reset nothing is known until the first reply, and that one starts from zero
-        if (before == null && claude?.Five is { } old && old.Resets <= DateTimeOffset.Now) before = 0;
+        var alert = Limits.Warning(claude, now, DateTimeOffset.Now);
         claude = now;
         ShowLimits();
-        if (now.Show(DateTimeOffset.Now).Now is { } percent && Limits.Warning(before, percent) is var alert and not Alert.None) bar.Raise(alert);
+        if (alert != Alert.None) bar.Raise(alert);
     }
 
     void ShowLimits()

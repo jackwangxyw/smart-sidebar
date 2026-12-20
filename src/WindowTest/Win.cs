@@ -38,6 +38,7 @@ static class Win
     [DllImport("gdi32.dll")] static extern bool DeleteDC(nint dc);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(nint w, int attribute, out int value, int size);
     [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);
+    [DllImport("user32.dll")] public static extern int GetGuiResources(nint process, int kind);
     [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint ms);
 
     static Point? expected; // where this program last put the mouse
