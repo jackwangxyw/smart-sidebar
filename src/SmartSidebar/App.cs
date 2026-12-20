@@ -8,9 +8,7 @@ namespace SmartSidebar;
 /// <summary>Connects the sidebar to the real music, limits, load and files.</summary>
 sealed class App : Application
 {
-    public static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SmartSidebar");
     static readonly string CodexSessions = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex", "sessions");
-    const string LimitsFile = "claude-usage.json"; // written by ~/.claude/statusline.py
 
     readonly string settingsPath;
     readonly Player player = new(Seconds);
@@ -40,8 +38,9 @@ sealed class App : Application
         var panel = bar.View.Settings;
         if (damaged) panel.Notice = "Settings file was damaged, using defaults";
         panel.Quit += Shutdown;
-        bar.View.GearClicked += () => panel.Startup = Autostart.On; // Task Manager can change it too
+        bar.View.GearClicked += () => { panel.Startup = Autostart.On; panel.ClaudeCode = ClaudeCode.On; }; // both can be changed elsewhere too
         panel.StartupChanged += on => { Autostart.On = on; panel.Startup = on; };
+        panel.ClaudeCodeChanged += on => { panel.Notice = ClaudeCode.Turn(on) ?? ""; panel.ClaudeCode = ClaudeCode.On; };
         panel.AddFolder += AddFolder;
 
         music = new(player);
@@ -79,7 +78,7 @@ sealed class App : Application
         base.OnStartup(e);
         bar.Show();
         shelf.Use(bar.Settings);
-        limitsWatcher = new(Data, LimitsFile) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite };
+        limitsWatcher = new(Settings.Data, LimitsFile.Name) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite };
         limitsWatcher.Renamed += (_, _) => Dispatcher.BeginInvoke(ReadLimits);
         limitsWatcher.Changed += (_, _) => Dispatcher.BeginInvoke(ReadLimits);
         limitsWatcher.EnableRaisingEvents = true;
@@ -143,7 +142,7 @@ sealed class App : Application
 
     void ReadLimits()
     {
-        if (ReadEnd(Path.Combine(Data, LimitsFile)) is not { } text || Limits.FromClaude(text) is not { } now) return; // when it's being swapped, another event comes
+        if (ReadEnd(Path.Combine(Settings.Data, LimitsFile.Name)) is not { } text || Limits.FromClaude(text) is not { } now) return; // when it's being swapped, another event comes
         var alert = Limits.Warning(claude, now, DateTimeOffset.Now);
         claude = now;
         ShowLimits();

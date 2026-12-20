@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace SmartSidebar;
 
-/// <summary>What the hook script ~/.claude/scripts/notify-toast.ps1 sends.</summary>
+/// <summary>What Claude Code's hook sends, see HookPipe.Send.</summary>
 /// <param name="Done">Claude finished. Otherwise it wants something, like permission.</param>
 /// <param name="Folder">Where that session works.</param>
 /// <param name="Process">Claude Code's process id, 0 = unknown.</param>

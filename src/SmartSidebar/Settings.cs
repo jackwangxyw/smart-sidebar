@@ -34,6 +34,8 @@ public sealed record Settings(Side Side = Side.Right, double Up = 0.5, string? M
     }
 
 
+    /// <summary>Where everything that isn't a setting goes.</summary>
+    public static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SmartSidebar");
     public static string DefaultPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SmartSidebar", "settings.json");
 
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.General)

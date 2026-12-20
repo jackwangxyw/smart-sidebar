@@ -1,13 +1,31 @@
 using System.IO;
 using System.IO.Pipes;
+using System.Security.Principal;
+using System.Text.Json;
 
 namespace SmartSidebar;
 
-/// <summary>Where the Claude Code hook script reports. A pipe, so nothing is left lying around when the sidebar isn't running.</summary>
+/// <summary>Where Claude Code's hook (this program with --hook) reports to the sidebar that's running. A pipe, so nothing is left lying around when the sidebar isn't running.</summary>
 static class HookPipe
 {
     public const string Name = "SmartSidebar";
     const int Most = 64 * 1024; // bytes. Real messages are a few hundred.
+
+    /// <param name="input">What Claude Code tells its hooks.</param>
+    /// <param name="project">The folder the session started in. The one in the input can be deep inside it.</param>
+    /// <param name="claude">Claude Code's process id.</param>
+    public static void Send(string name, string input, string? project, string? claude)
+    {
+        try
+        {
+            if (JsonSerializer.Deserialize<HookInput>(input) is not { Name: { } happened } hook) return;
+            using var pipe = new NamedPipeClientStream(".", name, PipeDirection.Out, PipeOptions.None, TokenImpersonationLevel.Anonymous);
+            pipe.Connect(100);
+            pipe.Write(JsonSerializer.SerializeToUtf8Bytes(new { @event = happened, cwd = project ?? hook.Folder, pid = int.TryParse(claude, out int id) ? id : 0 }));
+        }
+        catch (Exception e) when (e is JsonException or TimeoutException or IOException or UnauthorizedAccessException) { } // no sidebar is running, or it's quitting right now
+    }
+    sealed record HookInput([property: System.Text.Json.Serialization.JsonPropertyName("hook_event_name")] string? Name, [property: System.Text.Json.Serialization.JsonPropertyName("cwd")] string? Folder);
 
     /// <param name="heard">Called on the thread this was started on.</param>
     public static async Task Listen(string name, Action<ClaudeEvent> heard, CancellationToken stop)

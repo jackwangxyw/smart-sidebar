@@ -107,6 +107,8 @@ FunctionEnd
 ; Settings stay, in %APPDATA%\SmartSidebar.
 Section "Uninstall"
   Call un.CloseIt
+  System::Call 'kernel32::SetEnvironmentVariableW(w "DOTNET_DISABLE_GUI_ERRORS", w "1")' ; without the runtime it can't do this, and needn't say so
+  ExecWait '"$INSTDIR\${EXE}" --disconnect'
   Delete "$SMPROGRAMS\${NAME}.lnk"
   DeleteRegValue HKCU "${RUNKEY}" "SmartSidebar"
   DeleteRegValue HKCU "${APPROVEDKEY}" "SmartSidebar"

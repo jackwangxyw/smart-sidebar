@@ -11,7 +11,7 @@ sealed record Limits(Limits.Window? Five, Limits.Window? Week, DateTimeOffset At
 
     public readonly record struct Window(double Percent, DateTimeOffset Resets);
 
-    // what ~/.claude/statusline.py saves
+    // what LimitsFile saves
     sealed record ClaudeFile([property: JsonPropertyName("five_hour")] ClaudeWindow? Five, [property: JsonPropertyName("seven_day")] ClaudeWindow? Week, [property: JsonPropertyName("at")] double? At);
     sealed record ClaudeWindow([property: JsonPropertyName("used_percentage")] double? Used, [property: JsonPropertyName("resets_at")] double? Resets);
 

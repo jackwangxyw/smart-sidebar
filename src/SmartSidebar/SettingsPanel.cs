@@ -19,7 +19,7 @@ sealed class SettingsPanel : Panel
     readonly Slide height = new(0.08, 0.92);
     readonly Border monitors = new();
     Choice<string>? monitor;
-    readonly Switch fullscreen = new("Hide for fullscreen apps"), startup = new("Start with Windows"), downloads = new("Recent downloads"), screenshots = new("Recent screenshots"), sound = new("Sound");
+    readonly Switch fullscreen = new("Hide for fullscreen apps"), startup = new("Start with Windows"), downloads = new("Recent downloads"), screenshots = new("Recent screenshots"), sound = new("Sound"), claudeCode = new("Connect to Claude Code");
     readonly Canvas rows = new() { Width = Inner, Height = RowHeight * Names.Length };
     readonly Dictionary<ItemId, Switch> items = [];
     readonly StackPanel folders = new();
@@ -28,7 +28,7 @@ sealed class SettingsPanel : Panel
     ItemId? dragged;
 
     public event Action<Settings>? Changed;
-    public event Action<bool>? StartupChanged;
+    public event Action<bool>? StartupChanged, ClaudeCodeChanged;
     public event Action? Close, Quit, AddFolder;
 
     public SettingsPanel()
@@ -56,6 +56,7 @@ sealed class SettingsPanel : Panel
         add.Click += () => AddFolder?.Invoke();
         Page("Items", rows, Label("Shelf shows when it's empty", 12), downloads, screenshots, folders, add);
         Page("Timer", Field("When time's up, ring for", ring), sound);
+        Page("Claude", claudeCode);
         Turn(0);
 
         var close = new Tap(new Icon("x", 13, 1.6), Color.FromArgb(0x18, 255, 255, 255), Color.FromArgb(0x30, 255, 255, 255)) { CornerRadius = new(14) }.Size(28, 28).Named("Close settings");
@@ -73,6 +74,7 @@ sealed class SettingsPanel : Panel
         ring.Picked += v => Change(settings with { RingSeconds = v });
         fullscreen.Flipped += v => Change(settings with { HideForFullscreen = v });
         startup.Flipped += v => StartupChanged?.Invoke(v);
+        claudeCode.Flipped += v => ClaudeCodeChanged?.Invoke(v);
         downloads.Flipped += v => Change(settings with { Downloads = v });
         screenshots.Flipped += v => Change(settings with { Screenshots = v });
         sound.Flipped += v => Change(settings with { Sound = v });
@@ -89,6 +91,7 @@ sealed class SettingsPanel : Panel
 
     public override ItemSize Box => Motion.SettingsSize;
     public bool Startup { set => startup.On = value; }
+    public bool ClaudeCode { set => claudeCode.On = value; }
     public string Notice { set => notice.Text = value; }
 
     static TextBlock Label(string text, double above = 0) { var t = Ui.Text(13, 16, Ui.Regular, Ui.Dim, text); t.Margin = new(0, above, 0, 7); return t; }
