@@ -20,11 +20,13 @@ public sealed class Motion
     // The test bench's defaults
     const double Stiffness = 340, Bounce = 0.3, BarWidth = 6, BarLength = 130, OpenDelay = 0.040, CloseDelay = 0.220;
     public const double Curve = 36, Strip = 68, GearU = Strip / 2; // GearU: gear center to the edge, and the radius of the curve around it
-    const double Pitch = 86, Pad = 20, Margin = 40, GearRoom = 82, Tick = 1.0 / 240;
+    const double Pitch = 86, Pad = 20, Margin = 40, GearRoom = 82, BounceRoom = 24, Tick = 1.0 / 240;
+    public const double Reach = 400; // widest bubble plus the strip, with room for the bounce
 
     readonly double height, up;
     readonly Spring[] springs;
     double now, gearY;
+    bool hidden;
     double? enterTime, leaveTime;
 
     public readonly Spring StripW = new(0), Top = new(0), Bottom = new(0);
@@ -45,6 +47,36 @@ public sealed class Motion
         Place();
         foreach (var s in springs) s.Snap(s.Target);
         UpdateGear();
+    }
+
+    /// <summary>Slides out of the screen and stays out, for fullscreen apps and for changing sides or monitors.</summary>
+    public bool Hidden
+    {
+        get => hidden;
+        set
+        {
+            hidden = value;
+            if (hidden) { Open = false; Hover = null; enterTime = leaveTime = null; }
+            Place();
+        }
+    }
+    public void StartOffScreen() { StripW.X = BubbleW.X = 0; }
+    public bool OffScreen => Hidden && Math.Max(StripW.X, BubbleW.X) < 1.5;
+
+    /// <summary>The part of the screen's height the sidebar ever draws in.</summary>
+    public (double Top, double Bottom) Extent
+    {
+        get
+        {
+            var (bar, strip) = (Bar, OpenStrip);
+            double a = Math.Min(bar.Top, strip.Top), b = Math.Max(bar.Bottom + Curve, strip.Bottom + GearRoom);
+            for (int i = 0; i < Items.Length; i++)
+            {
+                var bubble = BubblePlace(i);
+                a = Math.Min(a, bubble.Top); b = Math.Max(b, bubble.Bottom + Curve);
+            }
+            return (Math.Max(0, a - Curve - BounceRoom), Math.Min(height, b + BounceRoom));
+        }
     }
 
     public bool BubbleShows => BubbleW.X > StripW.X + 0.5;
@@ -68,6 +100,7 @@ public sealed class Motion
 
     void Sense()
     {
+        if (hidden) return;
         if (!Open)
         {
             bool atBar = Mouse is { } p && p.U <= StripW.X + 1 && p.V >= Top.X && p.V <= Bottom.X;
@@ -90,31 +123,56 @@ public sealed class Motion
             if (Hover is not { } h || Math.Abs(Items[i].Y.X - m.V) < Math.Abs(Items[h].Y.X - m.V)) Hover = i;
     }
 
+    /// <summary>The closed bar.</summary>
+    public (double Top, double Bottom) Bar
+    {
+        get
+        {
+            double center = Math.Clamp(height * (1 - up), BarLength / 2 + Curve, height - BarLength / 2 - Curve);
+            return (center - BarLength / 2, center + BarLength / 2);
+        }
+    }
+
+    (double Top, double Bottom) OpenStrip
+    {
+        get
+        {
+            double half = Items.Length * Pitch / 2 + Pad, highest = half + Margin;
+            double center = Math.Clamp(height * (1 - up), highest, Math.Max(highest, height - half - GearRoom));
+            return (center - half, center + half);
+        }
+    }
+
+    double IconY(int i) => OpenStrip.Top + Pad + Pitch * (i + 0.5);
+
+    (double Top, double Bottom) BubblePlace(int i)
+    {
+        var (top, bottom) = OpenStrip;
+        double h = Items[i].Bubble.H, a = IconY(i) - h / 2;
+        if (h < bottom - top) a = Math.Clamp(a, top, bottom - h);
+        if (Math.Abs(a - top) < Curve) a = top; // flush with the strip ends, like the video
+        if (Math.Abs(a + h - bottom) < Curve) a = bottom - h;
+        a = Math.Clamp(a, Margin, Math.Max(Margin, height - h - GearRoom));
+        return (a, a + h);
+    }
+
     // Where everything wants to be.
     void Place()
     {
-        double len = Items.Length * Pitch + Pad * 2, want = height * (1 - up);
-        double barCenter = Math.Clamp(want, BarLength / 2 + Curve, height - BarLength / 2 - Curve);
-        double center = Math.Min(Math.Max(want, len / 2 + Margin), Math.Max(len / 2 + Margin, height - len / 2 - GearRoom)), top = center - len / 2;
         for (int i = 0; i < Items.Length; i++)
         {
             var it = Items[i];
-            it.Y.Target = top + Pad + Pitch * (i + 0.5);
+            it.Y.Target = IconY(i);
             if (it.Show.X < 0.02) it.Y.Snap(it.Y.Target);
         }
-        StripW.Target = Open ? Strip : BarWidth;
-        Top.Target = Open ? top : barCenter - BarLength / 2;
-        Bottom.Target = Open ? top + len : barCenter + BarLength / 2;
+        StripW.Target = hidden ? 0 : Open ? Strip : BarWidth;
+        (Top.Target, Bottom.Target) = Open ? OpenStrip : Bar;
         if (Hover is { } hover)
         {
             var it = Items[hover];
-            double h = it.Bubble.H, a = it.Y.Target - h / 2;
-            if (h < len) a = Math.Clamp(a, top, top + len - h);
-            if (Math.Abs(a - top) < Curve) a = top; // flush with the strip ends, like the video
-            if (Math.Abs(a + h - top - len) < Curve) a = top + len - h;
-            a = Math.Min(Math.Max(a, Margin), Math.Max(Margin, height - h - GearRoom));
             if (BubbleW.X < Strip + 2) { BubbleTop.Snap(it.Y.Target - 30); BubbleBottom.Snap(it.Y.Target + 30); }
-            BubbleW.Target = Strip + it.Bubble.W; BubbleTop.Target = a; BubbleBottom.Target = a + h;
+            BubbleW.Target = Strip + it.Bubble.W;
+            (BubbleTop.Target, BubbleBottom.Target) = BubblePlace(hover);
         }
         else
         {

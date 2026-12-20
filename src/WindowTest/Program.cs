@@ -6,8 +6,9 @@ using System.Windows.Media.Imaging;
 using SmartSidebar;
 using WindowTest;
 
-// WindowTest <sidebar exe> <output folder> <smooth|idle|clicks|focus|desktops|look> [monitor]
+// WindowTest <sidebar exe> <output folder> <smooth|idle|clicks|focus|desktops|look|front> [left edge of the monitor to use]
 // Covers the monitor with a plain window, simulates the mouse and keyboard, prints results.
+// WindowTest - - places   needs neither mouse nor focus, so it can run while somebody uses the PC.
 static class Program
 {
     static string exe = "", outDir = "";
@@ -22,9 +23,11 @@ static class Program
     static int Main(string[] args)
     {
         (exe, outDir) = (args[0], args[1]);
-        screen = Native.FindScreen(args.Length > 3 ? args[3] : null);
+        if (args[2] == "places") return Places();
+        var screens = Native.AllScreens();
+        screen = args.Length > 3 ? screens.Single(s => s.Left == int.Parse(args[3])) : Screens.Pick(screens, null)!;
         model = NewModel();
-        Action test = args[2] switch { "smooth" => Smooth, "idle" => Idle, "clicks" => Clicks, "focus" => Focus, "desktops" => Desktops, "look" => Look, _ => throw new ArgumentException(args[2]) };
+        Action test = args[2] switch { "smooth" => Smooth, "idle" => Idle, "clicks" => Clicks, "focus" => Focus, "desktops" => Desktops, "look" => Look, "front" => Front, _ => throw new ArgumentException(args[2]) };
 
         Win.SetThreadExecutionState(0x80000000 | 1 | 2); // keep the screen on while this runs
         Win.timeBeginPeriod(1);
@@ -60,7 +63,9 @@ static class Program
         public readonly nint Window;
         public Sidebar(params string[] more)
         {
-            Process = Process.Start(exe, ["--monitor", screen.Name, .. more]);
+            string file = Path.Combine(outDir, "settings.json");
+            new Settings(Monitor: screen.Id).Save(file);
+            Process = Process.Start(exe, ["--settings", file, .. more]);
             Window = Win.WindowOf(Process, "Smart Sidebar");
             Thread.Sleep(1200);
         }
@@ -71,6 +76,49 @@ static class Program
         }
     }
 
+    // ---------- side, height, monitor ----------
+    static int Places()
+    {
+        var screens = Native.AllScreens();
+        foreach (var s in screens) Console.WriteLine($"{s.Right - s.Left}x{s.Bottom - s.Top} at {s.Left},{s.Top}, scale {s.Scale}{(s.Primary ? ", primary" : "")}: {s.Id}");
+        Check(screens.Select(s => s.Id).Distinct().Count() == screens.Count, "every monitor has its own id");
+        var tries = new List<Settings> { new(), new(Side.Left), new(Side.Left, 0.25), new(Side.Right, 0.75), new(Side.Right, 0.92), new(Monitor: "gone"), new() };
+        tries.InsertRange(5, screens.Where(s => !s.Primary).SelectMany(s => new Settings[] { new(Monitor: s.Id), new(Side.Left, 0.5, s.Id) }));
+
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        var window = new SidebarWindow(tries[0], 0, null);
+        window.Show();
+        nint handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+        new Thread(() =>
+        {
+            foreach (var t in tries)
+            {
+                app.Dispatcher.Invoke(() => window.Apply(t));
+                Thread.Sleep(1800);
+                var s = Screens.Pick(screens, t.Monitor)!;
+                var bar = new Motion(Bubbles, (s.Bottom - s.Top) / s.Scale, t.Up).Bar;
+                Check(BarIsAt(handle, s, t.Side, bar, out string seen), $"{t.Side}, {t.Up}, {(t.Monitor == null ? "primary" : t.Monitor == "gone" ? "monitor that's gone" : $"monitor at {s.Left}")}: {seen}");
+            }
+            app.Dispatcher.Invoke(app.Shutdown);
+        }).Start();
+        app.Run();
+        return failures > 0 ? 1 : 0;
+    }
+
+    // Along the bar every pixel is black and belongs to the sidebar. Past its curves nothing does.
+    static bool BarIsAt(nint window, Screen s, Side side, (double Top, double Bottom) bar, out string seen)
+    {
+        int x = side == Side.Right ? s.Right - 3 : s.Left + 2, top = s.Top + (int)((bar.Top + 2) * s.Scale), length = (int)((bar.Bottom - bar.Top - 4) * s.Scale);
+        var px = new byte[length * 4];
+        Win.Picture(x, top, 1, length).CopyPixels(px, 4, 0);
+        int black = Enumerable.Range(0, length).Count(i => px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2] == 0);
+        int owned = Enumerable.Range(0, length).Count(i => Win.WindowAt(x, top + i) == window);
+        int past = (int)((Motion.Curve + 4) * s.Scale);
+        bool clear = Win.WindowAt(x, top - past) != window && Win.WindowAt(x, top + length + past) != window;
+        seen = $"{black} of {length} pixels black, {owned} answer as the sidebar, {(clear ? "nothing" : "SOMETHING")} past its ends";
+        return black == length && owned == length && clear;
+    }
+
     // ---------- smoothness ----------
     static void Smooth()
     {
@@ -78,7 +126,7 @@ static class Program
         Away();
         var parts = new List<(string Name, long From, long To, double Cpu)>();
         List<(long Time, int Frames)> presents;
-        using (var log = new PresentLog(screen.Name))
+        using (var log = new PresentLog(screen.Left, screen.Top))
         {
             using (var bar = new Sidebar("--frames", csv))
             {
@@ -235,6 +283,40 @@ static class Program
         Check(got == want, $"typed {want.Length} characters, {got.Length} arrived" + (got == want ? ", all the same" : ""));
     }
 
+    // ---------- staying on top, hiding for fullscreen ----------
+    static void Front()
+    {
+        using var bar = new Sidebar();
+        Away();
+        Window? other = null;
+        void On(Action<Window> what) { backdrop.Dispatcher.Invoke(() => what(other!)); Thread.Sleep(1500); }
+        void Shows(bool want, string when)
+        {
+            bool there = BarIsAt(bar.Window, screen, Side.Right, model.Bar, out string seen);
+            Check(there == want, $"{when}: {(want ? "bar shows" : "bar is gone")} ({seen})");
+        }
+        double w = (screen.Right - screen.Left) / screen.Scale, h = (screen.Bottom - screen.Top) / screen.Scale, x = screen.Left / screen.Scale, y = screen.Top / screen.Scale;
+        void Full(Window o) { o.WindowStyle = WindowStyle.None; o.ResizeMode = ResizeMode.NoResize; (o.Left, o.Top, o.Width, o.Height) = (x, y, w, h); }
+        void Small(Window o) { (o.Width, o.Height, o.Left, o.Top) = (900, 700, x + w - 900, y + h / 2 - 350); }
+        void New(bool topmost)
+        {
+            backdrop.Dispatcher.Invoke(() => { other = new Window { Title = "Smart Sidebar other", Topmost = topmost, Background = Brushes.SteelBlue, WindowStartupLocation = WindowStartupLocation.Manual }; Small(other); other.Show(); other.Activate(); });
+            Thread.Sleep(1500);
+        }
+        Shows(true, "at the start");
+        New(topmost: true); Shows(true, "always-on-top window opened over it");
+        On(Full); Shows(false, "that window went fullscreen");
+        On(Small); Shows(true, "and back to normal size");
+        On(o => o.Close());
+        backdrop.Dispatcher.Invoke(() => backdrop.Topmost = false);
+        New(topmost: false); On(Full); Shows(false, "normal window went fullscreen");
+        On(o => o.WindowState = WindowState.Minimized); Shows(true, "fullscreen window minimized");
+        On(o => { o.WindowState = WindowState.Normal; o.Activate(); }); Shows(false, "and restored");
+        On(o => o.Close()); Shows(true, "fullscreen window closed");
+        New(topmost: false); On(o => o.WindowState = WindowState.Maximized); Shows(true, "window maximized");
+        On(o => o.Close());
+    }
+
     // ---------- virtual desktops ----------
     static void Desktops()
     {
@@ -255,7 +337,7 @@ static class Program
             foreach (var d in all)
             {
                 Win.SwitchTo(d); Thread.Sleep(600);
-                bool onTop = BarIsOnTop(bar.Window, out string seen);
+                bool onTop = BarIsAt(bar.Window, screen, Side.Right, model.Bar, out string seen);
                 Check(onTop && !Win.Cloaked(bar.Window), $"bar shows on desktop {Array.IndexOf(all, d) + 1} ({seen})");
             }
             foreach (var there in all.Where(d => d != start))
@@ -275,21 +357,6 @@ static class Program
         }
         finally { Win.SwitchTo(start); backdrop.Dispatcher.Invoke(() => window!.Close()); }
         Check(Win.CurrentDesktop == start, "back on the desktop it started on");
-    }
-
-    // Every pixel along the closed bar belongs to the sidebar's window and is black.
-    static bool BarIsOnTop(nint window, out string seen)
-    {
-        int length = (int)(128 * screen.Scale), top = (int)((MidV - 64) * screen.Scale) + screen.Top, owned = 0, black = 0;
-        var px = new byte[length * 4];
-        Win.Picture(screen.Right - 3, top, 1, length).CopyPixels(px, 4, 0);
-        for (int i = 0; i < length; i++)
-        {
-            if (px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2] == 0) black++;
-            if (Win.WindowAt(screen.Right - 3, top + i) == window) owned++;
-        }
-        seen = $"{black} of {length} pixels black, {owned} answer as the sidebar";
-        return black == length && owned == length;
     }
 
     // ---------- look ----------

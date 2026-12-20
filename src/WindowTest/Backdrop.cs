@@ -27,7 +27,7 @@ sealed class Backdrop : Window
         SourceInitialized += (_, _) =>
         {
             Handle = new WindowInteropHelper(this).Handle;
-            Native.PlaceOnTop(Handle, screen.Left, screen.Top, screen.Right - screen.Left, screen.Bottom - screen.Top);
+            Native.PlaceOnTop(Handle, screen.Area with { Bottom = screen.Bottom - 1 }); // one pixel short, or the sidebar hides for it like for a game
         };
         PreviewMouseLeftButtonDown += (_, e) => Clicks.Add(PointToScreen(e.GetPosition(this)));
     }

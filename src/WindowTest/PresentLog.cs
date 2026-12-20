@@ -19,20 +19,21 @@ sealed class PresentLog : IDisposable
     public readonly List<(long Time, int Frames)> Presents = new(1 << 18);
     public Exception? Failure;
 
-    public PresentLog(string monitor)
+    public PresentLog(int left, int top)
     {
         using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
         for (uint a = 0; factory.EnumAdapters1(a, out var adapter).Success; a++)
             for (uint o = 0; adapter.EnumOutputs(o, out var output).Success; o++)
             {
-                if (output.Description.DeviceName != monitor) continue;
+                var at = output.Description.DesktopCoordinates;
+                if (at.Left != left || at.Top != top) continue;
                 D3D11.D3D11CreateDevice(adapter, DriverType.Unknown, DeviceCreationFlags.None, null!, out device!).CheckError();
                 duplication = output.QueryInterface<IDXGIOutput1>().DuplicateOutput(device);
                 thread = new(Run) { IsBackground = true };
                 thread.Start();
                 return;
             }
-        throw new InvalidOperationException($"No output called {monitor}");
+        throw new InvalidOperationException($"No output at {left},{top}");
     }
 
     void Run()

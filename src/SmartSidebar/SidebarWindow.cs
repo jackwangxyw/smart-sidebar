@@ -9,24 +9,28 @@ namespace SmartSidebar;
 
 public sealed class SidebarWindow : Window
 {
-    const double Reach = 400; // widest bubble plus the strip, with room for the bounce
-
     // Blank stand-ins with the mockup's bubble sizes: music, Claude, Codex, system, shelf, timer
     static readonly ItemSize[] Bubbles = [new(219, 94), new(160, 94), new(160, 94), new(232, 94), new(296, 126), new(262, 94)];
 
-    readonly Screen screen;
     readonly nint openTarget;
-    readonly Motion motion;
     readonly BodyView body = new();
     readonly List<long>? frameTimes;
+    Settings settings;
+    Settings? next; // waiting for the sidebar to slide out before they count
+    Screen screen;
+    Motion motion;
+    Area place; // where the window is, in physical pixels
+    Foreground? foreground;
+    nint handle;
     TimeSpan lastRender;
     long lastFrame;
-    bool running;
+    bool running, fullscreen;
 
-    public SidebarWindow(Screen screen, nint openTarget, string? framesFile)
+    public SidebarWindow(Settings settings, nint openTarget, string? framesFile)
     {
-        (this.screen, this.openTarget) = (screen, openTarget);
-        motion = new(Bubbles, (screen.Bottom - screen.Top) / screen.Scale, 0.5);
+        (this.settings, this.openTarget) = (settings, openTarget);
+        screen = Screens.Pick(Native.AllScreens(), settings.Monitor) ?? throw new InvalidOperationException("Windows reports no monitor");
+        motion = NewMotion();
         Title = "Smart Sidebar";
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -39,9 +43,11 @@ public sealed class SidebarWindow : Window
         Content = body;
 
         SourceInitialized += (_, _) => Attach();
+        DpiChanged += (_, _) => Dispatcher.BeginInvoke(PutInPlace); // WPF resizes the window itself right after this
         MouseMove += (_, _) => Wake();
         MouseLeave += (_, _) => Wake();
         MouseLeftButtonUp += (_, _) => { if (openTarget != 0 && motion.Open) Native.SetForegroundWindow(openTarget); };
+        Closed += (_, _) => foreground?.Dispose();
         if (framesFile != null)
         {
             frameTimes = new(1 << 18);
@@ -49,19 +55,79 @@ public sealed class SidebarWindow : Window
         }
     }
 
+    Motion NewMotion() => new(Bubbles, (screen.Bottom - screen.Top) / screen.Scale, settings.Up);
+
     void Attach()
     {
         var source = (HwndSource)PresentationSource.FromVisual(this);
-        Native.AddExStyle(source.Handle, Native.ToolWindow | Native.NoActivate);
-        source.AddHook((nint _, int message, nint _, nint _, ref bool handled) =>
-        {
-            if (message != Native.MouseActivate) return 0;
-            handled = true;
-            return Native.MouseActivateNo;
-        });
-        int width = (int)Math.Round(Reach * screen.Scale);
-        Native.PlaceOnTop(source.Handle, screen.Right - width, screen.Top, width, screen.Bottom - screen.Top);
-        body.Draw(motion, Reach);
+        handle = source.Handle;
+        Native.AddExStyle(handle, Native.ToolWindow | Native.NoActivate);
+        source.AddHook(OnMessage);
+        PutInPlace();
+        foreground = new(CheckFront);
+        CheckFront();
+    }
+
+    nint OnMessage(nint window, int message, nint w, nint l, ref bool handled)
+    {
+        if (message == Native.DisplayChange) Dispatcher.BeginInvoke(FollowScreens);
+        if (message != Native.MouseActivate) return 0;
+        handled = true;
+        return Native.MouseActivateNo;
+    }
+
+    /// <summary>Slides out, then comes back in with the new settings.</summary>
+    public void Apply(Settings changed)
+    {
+        next = changed;
+        UpdateHidden();
+    }
+
+    // A monitor came, went, or changed size.
+    void FollowScreens()
+    {
+        var now = Screens.Pick(Native.AllScreens(), settings.Monitor);
+        if (now == null || now == screen) return; // none: Windows is between two layouts and says so again when it's done
+        Rebuild(now);
+    }
+
+    void Rebuild(Screen on)
+    {
+        screen = on;
+        if (next != null) (settings, next) = (next, null);
+        motion = NewMotion();
+        motion.StartOffScreen();
+        PutInPlace();
+        CheckFront();
+        UpdateHidden();
+    }
+
+    // Only as tall as the sidebar needs. Every pixel of it costs time in every frame.
+    void PutInPlace()
+    {
+        var (top, bottom) = motion.Extent;
+        int width = (int)Math.Round(Motion.Reach * screen.Scale), left = settings.Side == Side.Right ? screen.Right - width : screen.Left;
+        place = new(left, screen.Top + (int)Math.Floor(top * screen.Scale), left + width, screen.Top + (int)Math.Ceiling(bottom * screen.Scale));
+        Native.PlaceOnTop(handle, place);
+        Draw();
+    }
+
+    void Draw() => body.Draw(motion, settings.Side, (place.Right - place.Left) / screen.Scale, (place.Top - screen.Top) / screen.Scale);
+
+    // Back on top if another always-on-top window went over it, and out of the way of fullscreen apps.
+    void CheckFront()
+    {
+        int middle = screen.Top + (int)((motion.Bar.Top + motion.Bar.Bottom) / 2 * screen.Scale), edge = settings.Side == Side.Right ? screen.Right - 1 : screen.Left;
+        bool now = Screens.FullscreenUnder(new(edge, middle, edge + 1, middle + 1), screen, Native.WindowsBelow(handle));
+        if (now != fullscreen) { fullscreen = now; UpdateHidden(); }
+        if (!fullscreen) Native.BringToTop(handle);
+    }
+
+    void UpdateHidden()
+    {
+        motion.Hidden = fullscreen || next != null;
+        if (!motion.Hidden) Visibility = Visibility.Visible;
+        Wake();
     }
 
     // Draws only while something moves, so an idle sidebar costs nothing.
@@ -86,14 +152,16 @@ public sealed class SidebarWindow : Window
 
         motion.Mouse = ReadMouse();
         motion.Frame(seconds);
-        body.Draw(motion, Reach);
+        if (next != null && motion.OffScreen) Rebuild(Screens.Pick(Native.AllScreens(), next.Monitor) ?? screen);
+        Draw();
 
         // While it's open with the mouse off it, no mouse event will say when to close, so keep looking.
         if (motion.Settled && (!motion.Open || IsMouseOver))
         {
             CompositionTarget.Rendering -= OnFrame;
-            frameTimes?.Add(0); // marks a deliberate stop, so the gap after it is not a dropped frame
             running = false;
+            frameTimes?.Add(0); // marks a deliberate stop, so the gap after it is not a dropped frame
+            if (motion.Hidden) Visibility = Visibility.Hidden; // not even an empty window over a fullscreen app
         }
     }
 
@@ -101,6 +169,7 @@ public sealed class SidebarWindow : Window
     {
         if (!Native.GetCursorPos(out var p)) return null; // fails while the lock screen or a UAC prompt is up
         if (p.X < screen.Left || p.X >= screen.Right || p.Y < screen.Top || p.Y >= screen.Bottom) return null;
-        return new((screen.Right - 1 - p.X) / screen.Scale, (p.Y - screen.Top) / screen.Scale);
+        int fromEdge = settings.Side == Side.Right ? screen.Right - 1 - p.X : p.X - screen.Left;
+        return new(fromEdge / screen.Scale, (p.Y - screen.Top) / screen.Scale);
     }
 }
