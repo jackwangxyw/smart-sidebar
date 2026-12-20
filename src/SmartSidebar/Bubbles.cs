@@ -204,6 +204,7 @@ sealed class UsagePanel : Panel
     readonly Border dot = new() { Width = 8, Height = 8, CornerRadius = new(4), Margin = new(0, 0, 8, 0), Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center };
     readonly Tap open = new(Ui.Text(13, 16, Ui.Medium, Brushes.Black, "Open"), Ui.Rgb(0xf4f5f7), pressed: 0.92) { CornerRadius = new(16), Padding = new(17, 0, 17, 0), Height = 32 };
     bool message;
+    ItemSize box = new(160, 94);
 
     public event Action? Open;
 
@@ -217,17 +218,26 @@ sealed class UsagePanel : Panel
         now = Column(0, "5-hour"); week = Column(1, "Weekly");
         SetRight(open, 16); SetTop(open, 45);
         Children.Add(open);
-        (Width, Height) = (262, 94);
+        Height = box.H;
         open.Click += () => Open?.Invoke();
         Message(null, default);
     }
 
-    public override ItemSize Box => new(message ? 262 : 160, 94);
+    public override ItemSize Box => box;
+
+    // With a message, just wide enough for it and for Open next to the numbers.
+    void Fit()
+    {
+        static double Wide(UIElement e) { e.Measure(new(double.PositiveInfinity, double.PositiveInfinity)); return e.DesiredSize.Width; }
+        box = box with { W = message ? Math.Ceiling(Math.Max(20 + Wide(head), 90 + Math.Max(Wide(week), Ui.Width("Weekly", 11.5, Ui.Regular)) + 20 + Wide(open)) + 16) : 160 };
+        if (message) Width = box.W; // afterwards Open stays where it is while it fades
+    }
 
     public void Show(Usage u)
     {
         now.Show(Percent(u.Now)); week.Show(Percent(u.Week));
         note.Text = u.Note;
+        Fit();
     }
 
     public static string Percent(double? p) => p is { } x ? FormattableString.Invariant($"{Math.Floor(x)}%") : "-";
@@ -242,6 +252,7 @@ sealed class UsagePanel : Panel
         note.Visibility = message ? Visibility.Collapsed : Visibility.Visible;
         open.IsHitTestVisible = message;
         Ui.Animate(open, OpacityProperty, message ? 1 : 0, 0.2, Ui.Ease);
+        Fit();
     }
 }
 
