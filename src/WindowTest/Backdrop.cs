@@ -13,6 +13,10 @@ sealed class Backdrop : Window
     public readonly TextBox Text = new() { Width = 600, Height = 80, FontSize = 20, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Left };
     public readonly List<Point> Clicks = [];
     public nint Handle { get; private set; }
+    /// <summary>What a drag that starts on this window carries.</summary>
+    public string[] DragFiles = [];
+    public readonly List<string> Received = [];
+    public DragDropEffects Result;
     readonly Screen screen;
 
     public Backdrop(Screen screen)
@@ -30,5 +34,14 @@ sealed class Backdrop : Window
             Native.PlaceOnTop(Handle, screen.Area with { Bottom = screen.Bottom - 1 }); // one pixel short, or the sidebar hides for it like for a game
         };
         PreviewMouseLeftButtonDown += (_, e) => Clicks.Add(PointToScreen(e.GetPosition(this)));
+        AllowDrop = true;
+        MouseMove += (_, e) =>
+        {
+            if (e.LeftButton != MouseButtonState.Pressed || DragFiles.Length == 0) return;
+            var data = new DataObject();
+            data.SetFileDropList([.. DragFiles]);
+            Result = DragDrop.DoDragDrop(this, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+        };
+        Drop += (_, e) => Received.AddRange((string[])e.Data.GetData(DataFormats.FileDrop));
     }
 }

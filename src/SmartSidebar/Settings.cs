@@ -6,10 +6,34 @@ namespace SmartSidebar;
 
 public enum Side { Right, Left }
 
+/// <summary>In the order the strip has them at first.</summary>
+public enum ItemId { Music, Claude, Codex, System, Shelf, Timer }
+
 /// <param name="Up">0 = bottom of the screen, 1 = top.</param>
 /// <param name="Monitor">A <see cref="Screen.Id"/>, or null to follow Windows' primary monitor.</param>
-public sealed record Settings(Side Side = Side.Right, double Up = 0.5, string? Monitor = null)
+/// <param name="Order">The strip from top to bottom. Items it leaves out come last.</param>
+/// <param name="Off">Items that are turned off.</param>
+/// <param name="Folders">Folders the shelf shows new files from, besides Downloads and screenshots.</param>
+/// <param name="Shelf">Files kept on the shelf.</param>
+/// <param name="RingSeconds">How long the timer rings. 0 = until hovered.</param>
+public sealed record Settings(Side Side = Side.Right, double Up = 0.5, string? Monitor = null, bool HideForFullscreen = true,
+    ItemId[]? Order = null, ItemId[]? Off = null, bool Downloads = true, bool Screenshots = true, string[]? Folders = null, string[]? Shelf = null,
+    double RingSeconds = 15, bool Sound = true, bool BigMusic = false)
 {
+    /// <summary>Every item exactly once, from top to bottom.</summary>
+    [JsonIgnore] public ItemId[] FullOrder => [.. (Order ?? []).Union(Enum.GetValues<ItemId>())];
+
+    public bool IsOn(ItemId item) => Off?.Contains(item) != true;
+    public Settings Turn(ItemId item, bool on) => this with { Off = [.. (Off ?? []).Except([item]), .. on ? Array.Empty<ItemId>() : [item]] };
+
+    public Settings MoveItem(ItemId item, int to)
+    {
+        var order = FullOrder.Except([item]).ToList();
+        order.Insert(Math.Clamp(to, 0, order.Count), item);
+        return this with { Order = [.. order] };
+    }
+
+
     public static string DefaultPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SmartSidebar", "settings.json");
 
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.General)
@@ -26,7 +50,8 @@ public sealed record Settings(Side Side = Side.Right, double Up = 0.5, string? M
         if (!File.Exists(path)) return new();
         try
         {
-            if (JsonSerializer.Deserialize<Settings>(File.ReadAllText(path), Json) is { Up: >= 0 and <= 1 } settings) return settings;
+            if (JsonSerializer.Deserialize<Settings>(File.ReadAllText(path), Json) is { Up: >= 0 and <= 1, RingSeconds: >= 0 } settings
+                && settings.Folders?.Contains(null!) != true && settings.Shelf?.Contains(null!) != true) return settings;
         }
         catch (JsonException) { }
         damaged = true;

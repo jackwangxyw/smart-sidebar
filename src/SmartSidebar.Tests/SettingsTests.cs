@@ -41,6 +41,10 @@ public sealed class SettingsTests : IDisposable
     [InlineData("{\"up\":\"high\"}")]
     [InlineData("{\"up\":-0.1}")]
     [InlineData("{\"up\":1.5}")]
+    [InlineData("{\"ringSeconds\":-1}")]
+    [InlineData("{\"order\":[\"radio\"]}")]
+    [InlineData("{\"folders\":[null]}")]
+    [InlineData("{\"shelf\":[\"a\",null]}")]
     [InlineData("\0\0\0\0")]
     public void Damaged_file_is_kept_aside_and_defaults_used(string text)
     {
@@ -49,6 +53,43 @@ public sealed class SettingsTests : IDisposable
         Assert.True(damaged);
         Assert.Equal(text, File.ReadAllText(DamagedPath));
         Assert.False(File.Exists(FilePath));
+    }
+
+    [Fact]
+    public void Every_setting_survives_a_restart()
+    {
+        var s = new Settings(Side.Left, 0.3, "m", false, [ItemId.Timer, ItemId.Music], [ItemId.Codex], false, false, [@"D:\parts"], [@"C:\a b.txt", @"C:\c\u00e9.pdf"], 0, false, true);
+        s.Save(FilePath);
+        var back = Settings.Load(FilePath, out bool damaged);
+        Assert.False(damaged);
+        Assert.Equivalent(s, back, strict: true);
+    }
+
+    [Fact]
+    public void Order_has_every_item_exactly_once()
+    {
+        Assert.Equal(Enum.GetValues<ItemId>(), new Settings().FullOrder);
+        Assert.Equal([ItemId.Timer, ItemId.Music, ItemId.Claude, ItemId.Codex, ItemId.System, ItemId.Shelf], new Settings(Order: [ItemId.Timer, ItemId.Music, ItemId.Timer]).FullOrder);
+    }
+
+    [Fact]
+    public void Moving_an_item()
+    {
+        var s = new Settings().MoveItem(ItemId.Timer, 0);
+        Assert.Equal([ItemId.Timer, ItemId.Music, ItemId.Claude, ItemId.Codex, ItemId.System, ItemId.Shelf], s.FullOrder);
+        s = s.MoveItem(ItemId.Timer, 2);
+        Assert.Equal([ItemId.Music, ItemId.Claude, ItemId.Timer, ItemId.Codex, ItemId.System, ItemId.Shelf], s.FullOrder);
+        Assert.Equal(ItemId.Music, s.MoveItem(ItemId.Music, 99).FullOrder[^1]);
+        Assert.Equal(s.FullOrder, s.MoveItem(ItemId.Claude, 1).FullOrder);
+    }
+
+    [Fact]
+    public void Turning_items_off_and_on()
+    {
+        var s = new Settings().Turn(ItemId.Codex, false).Turn(ItemId.Codex, false).Turn(ItemId.Music, false);
+        Assert.Equal((false, false, true), (s.IsOn(ItemId.Codex), s.IsOn(ItemId.Music), s.IsOn(ItemId.Claude)));
+        s = s.Turn(ItemId.Codex, true);
+        Assert.Equal((true, false), (s.IsOn(ItemId.Codex), s.IsOn(ItemId.Music)));
     }
 
     [Fact]

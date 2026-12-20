@@ -1,36 +1,48 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
-using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace SmartSidebar;
 
-public sealed class SidebarWindow : Window
+/// <summary>The sidebar's window. It shows what it's given and says what was clicked, the data comes from outside.</summary>
+sealed class SidebarWindow : Window
 {
-    // Blank stand-ins with the mockup's bubble sizes: music, Claude, Codex, system, shelf, timer
-    static readonly ItemSize[] Bubbles = [new(219, 94), new(160, 94), new(160, 94), new(232, 94), new(296, 126), new(262, 94)];
+    const int Music = (int)ItemId.Music, Claude = (int)ItemId.Claude, Codex = (int)ItemId.Codex, Load = (int)ItemId.System, ShelfItem = (int)ItemId.Shelf, TimerItem = (int)ItemId.Timer;
 
-    readonly nint openTarget;
-    readonly BodyView body = new();
+    readonly Player player;
+    readonly Countdown timer;
+    readonly Motion motion;
     readonly List<long>? frameTimes;
+    readonly DispatcherTimer nextFrame = new(), timerTick = new();
+    readonly bool[] running = new bool[6]; // whether the app behind an item runs
     Settings settings;
-    Settings? next; // waiting for the sidebar to slide out before they count
+    Side side;
     Screen screen;
-    Motion motion;
-    Area place; // where the window is, in physical pixels
     Foreground? foreground;
+    DragWatch? drags;
     nint handle;
     TimeSpan lastRender;
     long lastFrame;
-    bool running, fullscreen;
+    bool drawing, fullscreen, moving, dragOver, dragAnywhere, wasOpen;
 
-    public SidebarWindow(Settings settings, nint openTarget, string? framesFile)
+    public readonly SidebarView View;
+    public event Action<Settings>? SettingsChanged;
+    /// <summary>True while something shows the CPU, RAM and GPU load.</summary>
+    public event Action<bool>? LoadShown;
+    public event Action<string[]>? FilesDropped;
+    public event Action<ShelfFile>? FileTaken;
+
+    public SidebarWindow(Settings settings, Player player, Countdown timer, string? framesFile = null)
     {
-        (this.settings, this.openTarget) = (settings, openTarget);
+        (this.settings, this.player, this.timer, side) = (settings, player, timer, settings.Side);
         screen = Screens.Pick(Native.AllScreens(), settings.Monitor) ?? throw new InvalidOperationException("Windows reports no monitor");
-        motion = NewMotion();
+        View = new(player, timer);
+        motion = new([.. View.Panels.Select(p => p.Box)], Tall(screen), settings.Up);
+        running[Load] = running[ShelfItem] = running[TimerItem] = true;
+
         Title = "Smart Sidebar";
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -39,15 +51,21 @@ public sealed class SidebarWindow : Window
         ShowInTaskbar = false;
         ShowActivated = false;
         Topmost = true;
+        AllowDrop = true;
         WindowStartupLocation = WindowStartupLocation.Manual;
-        Content = body;
+        Content = View;
 
         SourceInitialized += (_, _) => Attach();
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(PutInPlace); // WPF resizes the window itself right after this
-        MouseMove += (_, _) => Wake();
+        PreviewMouseMove += (_, _) => Wake();
         MouseLeave += (_, _) => Wake();
-        MouseLeftButtonUp += (_, _) => { if (openTarget != 0 && motion.Open) Native.SetForegroundWindow(openTarget); };
-        Closed += (_, _) => foreground?.Dispose();
+        MouseWheel += (_, e) => Wheel(e.Delta / 120.0);
+        Closed += (_, _) => { foreground?.Dispose(); drags?.Dispose(); };
+        nextFrame.Tick += (_, _) => { nextFrame.Stop(); long from = lastFrame; Wake(); lastFrame = from; };
+        timerTick.Tick += (_, _) => TimerChanged();
+        Connect();
+        ApplySettings();
+        TimerChanged();
         if (framesFile != null)
         {
             frameTimes = new(1 << 18);
@@ -55,7 +73,203 @@ public sealed class SidebarWindow : Window
         }
     }
 
-    Motion NewMotion() => new(Bubbles, (screen.Bottom - screen.Top) / screen.Scale, settings.Up);
+    static double Tall(Screen s) => (s.Bottom - s.Top) / s.Scale;
+
+    void Connect()
+    {
+        for (int i = 0; i < View.Icons.Length; i++) { int item = i; View.Icons[i].Click += () => { motion.Click(item); Wake(); }; }
+        View.GearClicked += () => { motion.Settings = !motion.Settings; if (motion.Settings) View.Settings.ShowMonitors(InOrder()); Wake(); };
+        View.Settings.Close += () => { motion.Settings = false; Wake(); };
+        View.Settings.Changed += Change;
+        View.Music.BigClicked += () => Change(settings with { BigMusic = !settings.BigMusic });
+        View.Timer.Changed += TimerChanged;
+        View.Shelf.DragOut += DragOut;
+        motion.Chime += () => { if (settings.Sound) Chime.Play(); };
+
+        DragEnter += OnDrag; DragOver += OnDrag;
+        DragLeave += (_, _) => { dragOver = false; FollowDrag(); };
+        Drop += OnDrop;
+    }
+
+    // ---------- data coming in ----------
+
+    /// <summary>The track, or whether it's playing, changed.</summary>
+    public void ShowMusic()
+    {
+        running[Music] = player.Track != null;
+        View.Music.Refresh();
+        View.Icons[Music].Image = player.Track?.Cover;
+        Arrange();
+    }
+
+    /// <param name="usage">Null when the app isn't running.</param>
+    public void ShowUsage(ItemId item, Usage? usage)
+    {
+        int i = (int)item;
+        running[i] = usage != null;
+        if (usage != null)
+        {
+            ((UsagePanel)View.Panels[i]).Show(usage);
+            View.Icons[i].Percent = usage.Now ?? 0;
+            View.Icons[i].Caption = UsagePanel.Percent(usage.Now);
+        }
+        Arrange();
+    }
+
+    public void ShowLoad(double cpu, double ram, double gpu)
+    {
+        View.Load.Show(cpu, ram, gpu);
+        View.Icons[Load].Percent = cpu;
+        View.Icons[Load].Caption = $"{Math.Round(cpu)}%";
+    }
+
+    /// <param name="kept">How many files are kept. 0 = these are recent files.</param>
+    public void ShowShelf(IReadOnlyList<ShelfFile> files, int kept)
+    {
+        View.Shelf.Show(files, kept);
+        View.Icons[ShelfItem].Caption = kept > 0 ? $"{kept}" : "Shelf";
+    }
+
+    /// <summary>Claude finished or wants something.</summary>
+    public void Tell(Alert alert, string message)
+    {
+        View.Claude.Message(message, alert == Alert.Ask ? Ui.Amber : Ui.Green);
+        Arrange();
+        Raise(alert);
+    }
+
+    public void Raise(Alert alert) { if (settings.IsOn(ItemId.Claude)) motion.Raise(alert); Wake(); }
+    public void ClearUsageAlert() { motion.ClearUsage(); Wake(); }
+
+    /// <summary>The user is looking at Claude, so it has nothing left to tell.</summary>
+    public void ClearClaude()
+    {
+        View.Claude.Message(null, default);
+        motion.ClearClaude();
+        Arrange();
+    }
+
+    public void DownloadLanded() { if (settings.IsOn(ItemId.Shelf)) motion.Gulp(); Wake(); }
+
+    public Settings Settings => settings;
+    public nint Handle => handle;
+
+    // ---------- settings ----------
+
+    public void Change(Settings to)
+    {
+        settings = to;
+        ApplySettings();
+        SettingsChanged?.Invoke(to);
+    }
+
+    void ApplySettings()
+    {
+        View.Settings.Show(settings);
+        motion.Order = [.. settings.FullOrder.Select(i => (int)i)];
+        motion.RingSeconds = settings.RingSeconds;
+        if (View.Music.Big != settings.BigMusic) View.Music.Big = motion.BigMusic = settings.BigMusic;
+        var on = Screens.Pick(Native.AllScreens(), settings.Monitor) ?? screen;
+        if (side != settings.Side || on != screen) moving = true; // slides out, then comes back in over there
+        else { moving = false; motion.Fit(Tall(screen), settings.Up); }
+        Arrange();
+        if (handle != 0) { CheckFront(); UpdateHidden(); }
+    }
+
+    // Bubble sizes and which items are there.
+    void Arrange()
+    {
+        for (int i = 0; i < motion.Items.Length; i++)
+        {
+            motion.Items[i].Bubble = View.Panels[i].Box;
+            motion.Items[i].Available = running[i] && settings.IsOn((ItemId)i);
+        }
+        Wake();
+    }
+
+    static Screen[] InOrder() => [.. Native.AllScreens().OrderBy(s => s.Left).ThenBy(s => s.Top)];
+
+    // ---------- timer ----------
+
+    void TimerChanged()
+    {
+        if (timer.Finish())
+        {
+            if (settings.Sound) Chime.Play();
+            if (motion.Open || !settings.IsOn(ItemId.Timer)) View.Icons[TimerItem].Throb(); else motion.Ring();
+        }
+        View.Timer.Refresh();
+        View.Icons[TimerItem].Percent = timer.Active ? timer.Left / timer.Set * 100 : 0;
+        View.Icons[TimerItem].Caption = timer.Active ? Ui.Clock(Math.Ceiling(timer.Left)) : "Timer";
+        motion.TimerRunning = timer.Running && settings.IsOn(ItemId.Timer);
+        motion.TimerLeft = timer.Left / timer.Set;
+        timerTick.Stop();
+        if (timer.Running)
+        {
+            timerTick.Interval = TimeSpan.FromSeconds(timer.Left % 0.5 + 0.005); // just after each half second
+            timerTick.Start();
+        }
+        Wake();
+    }
+
+    void Wheel(double notches)
+    {
+        if (motion.Active == Music) View.Music.Wheel(notches);
+        if (motion.Active == TimerItem) { timer.Scroll(Math.Sign(notches)); TimerChanged(); }
+    }
+
+    // ---------- files ----------
+
+    void FollowDrag()
+    {
+        motion.Carrying = (dragOver || dragAnywhere) && !motion.Hold;
+        View.Shelf.Dropping = motion.Carrying;
+        Wake();
+    }
+
+    void OnDrag(object sender, DragEventArgs e)
+    {
+        bool files = !motion.Hold && e.Data.GetDataPresent(DataFormats.FileDrop);
+        // never Move: the program the file comes from would delete it
+        e.Effects = !files ? DragDropEffects.None : e.AllowedEffects.HasFlag(DragDropEffects.Link) ? DragDropEffects.Link : e.AllowedEffects & DragDropEffects.Copy;
+        e.Handled = true;
+        if (files == dragOver) return;
+        dragOver = files;
+        FollowDrag();
+    }
+
+    void OnDrop(object sender, DragEventArgs e)
+    {
+        OnDrag(sender, e);
+        bool pocket = motion.Pocket && !motion.Swallowing, shelf = motion.Active == ShelfItem;
+        dragOver = dragAnywhere = false;
+        if (e.Effects != DragDropEffects.None && (pocket || shelf) && e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } paths)
+        {
+            FilesDropped?.Invoke(paths);
+            if (pocket)
+            {
+                motion.Drop();
+                var tile = new ShelfFile(paths[0], Path.GetFileName(paths[0]), Files.Label(paths[0]), Files.Color(paths[0]), null).Tile();
+                View.Pocket.Swallow(tile, e.GetPosition(View.Pocket), side == Side.Right ? 1 : -1, $"{settings.Shelf?.Length ?? 0} on the shelf");
+            }
+        }
+        else e.Effects = DragDropEffects.None;
+        FollowDrag();
+    }
+
+    void DragOut(ShelfFile file)
+    {
+        motion.Hold = true;
+        Wake();
+        var data = new DataObject();
+        data.SetFileDropList([file.Path]);
+        var result = DragDrop.DoDragDrop(this, data, DragDropEffects.Copy | DragDropEffects.Link); // the file itself stays where it is
+        motion.Hold = false;
+        Wake();
+        if (result != DragDropEffects.None) FileTaken?.Invoke(file);
+    }
+
+    // ---------- the window ----------
 
     void Attach()
     {
@@ -65,6 +279,7 @@ public sealed class SidebarWindow : Window
         source.AddHook(OnMessage);
         PutInPlace();
         foreground = new(CheckFront);
+        drags = new(dragging => { dragAnywhere = dragging; FollowDrag(); });
         CheckFront();
     }
 
@@ -76,49 +291,41 @@ public sealed class SidebarWindow : Window
         return Native.MouseActivateNo;
     }
 
-    /// <summary>Slides out, then comes back in with the new settings.</summary>
-    public void Apply(Settings changed)
-    {
-        next = changed;
-        UpdateHidden();
-    }
-
     // A monitor came, went, or changed size.
     void FollowScreens()
     {
+        if (motion.Settings) View.Settings.ShowMonitors(InOrder());
         var now = Screens.Pick(Native.AllScreens(), settings.Monitor);
         if (now == null || now == screen) return; // none: Windows is between two layouts and says so again when it's done
-        Rebuild(now);
+        Arrive(now);
     }
 
-    void Rebuild(Screen on)
+    void Arrive(Screen on)
     {
-        screen = on;
-        if (next != null) (settings, next) = (next, null);
-        motion = NewMotion();
-        motion.StartOffScreen();
+        (screen, side, moving) = (on, settings.Side, false);
         PutInPlace();
+        motion.Enter(Tall(screen), settings.Up);
         CheckFront();
         UpdateHidden();
     }
 
-    // Only as tall as the sidebar needs. Every pixel of it costs time in every frame.
     void PutInPlace()
     {
-        var (top, bottom) = motion.Extent;
-        int width = (int)Math.Round(Motion.Reach * screen.Scale), left = settings.Side == Side.Right ? screen.Right - width : screen.Left;
-        place = new(left, screen.Top + (int)Math.Floor(top * screen.Scale), left + width, screen.Top + (int)Math.Ceiling(bottom * screen.Scale));
-        Native.PlaceOnTop(handle, place);
-        Draw();
+        int width = (int)Math.Round(Motion.Reach * screen.Scale), left = side == Side.Right ? screen.Right - width : screen.Left;
+        Native.PlaceOnTop(handle, new(left, screen.Top, left + width, screen.Bottom));
+        Draw(0);
     }
 
-    void Draw() => body.Draw(motion, settings.Side, (place.Right - place.Left) / screen.Scale, (place.Top - screen.Top) / screen.Scale);
+    static readonly Brush Green = Ui.Solid(Ui.Green), Amber = Ui.Solid(Ui.Amber), Orange = Ui.Solid(Ui.ClaudeOrange), Red = Ui.Solid(Ui.Red), Blue = Ui.Solid(Ui.TimerBlue);
+    static Brush PillColor(Alert alert) => alert switch { Alert.Done => Green, Alert.Ask => Amber, Alert.High => Orange, Alert.Out => Red, _ => Blue };
+
+    bool Draw(double seconds) => View.Draw(motion, side, Motion.Reach, seconds, PillColor);
 
     // Back on top if another always-on-top window went over it, and out of the way of fullscreen apps.
     void CheckFront()
     {
-        int middle = screen.Top + (int)((motion.Bar.Top + motion.Bar.Bottom) / 2 * screen.Scale), edge = settings.Side == Side.Right ? screen.Right - 1 : screen.Left;
-        nint app = Screens.FullscreenUnder(new(edge, middle, edge + 1, middle + 1), screen, Native.WindowsBelow(handle));
+        int middle = screen.Top + (int)((motion.Bar.Top + motion.Bar.Bottom) / 2 * screen.Scale), edge = side == Side.Right ? screen.Right - 1 : screen.Left;
+        nint app = settings.HideForFullscreen ? Screens.FullscreenUnder(new(edge, middle, edge + 1, middle + 1), screen, Native.WindowsBelow(handle)) : 0;
         foreground?.Watch(app);
         if (app != 0 != fullscreen) { fullscreen = app != 0; UpdateHidden(); }
         if (!fullscreen) Native.BringToTop(handle);
@@ -126,16 +333,18 @@ public sealed class SidebarWindow : Window
 
     void UpdateHidden()
     {
-        motion.Hidden = fullscreen || next != null;
-        if (!motion.Hidden) Visibility = Visibility.Visible;
+        bool hide = fullscreen || moving;
+        if (motion.Hidden != hide) motion.Hidden = hide;
+        if (!hide) Visibility = Visibility.Visible;
         Wake();
     }
 
     // Draws only while something moves, so an idle sidebar costs nothing.
     void Wake()
     {
-        if (running) return;
-        running = true;
+        if (drawing || handle == 0) return;
+        drawing = true;
+        nextFrame.Stop();
         lastFrame = 0;
         CompositionTarget.Rendering += OnFrame;
     }
@@ -148,29 +357,31 @@ public sealed class SidebarWindow : Window
 
         long now = Stopwatch.GetTimestamp();
         frameTimes?.Add(now);
-        double seconds = lastFrame == 0 ? 0 : Stopwatch.GetElapsedTime(lastFrame, now).TotalSeconds;
+        double seconds = lastFrame == 0 ? 0 : Math.Min(0.05, Stopwatch.GetElapsedTime(lastFrame, now).TotalSeconds);
         lastFrame = now;
 
         motion.Mouse = ReadMouse();
         motion.Frame(seconds);
-        if (next != null && motion.OffScreen) Rebuild(Screens.Pick(Native.AllScreens(), next.Monitor) ?? screen);
-        Draw();
+        if (moving && motion.OffScreen) Arrive(Screens.Pick(Native.AllScreens(), settings.Monitor) ?? screen);
+        bool fading = Draw(seconds);
+
+        bool open = motion.Open || motion.Active == Load;
+        if (open != wasOpen) { wasOpen = open; LoadShown?.Invoke(open); }
 
         // While it's open with the mouse off it, no mouse event will say when to close, so keep looking.
-        if (motion.Settled && (!motion.Open || IsMouseOver))
-        {
-            CompositionTarget.Rendering -= OnFrame;
-            running = false;
-            frameTimes?.Add(0); // marks a deliberate stop, so the gap after it is not a dropped frame
-            if (motion.Hidden) Visibility = Visibility.Hidden; // not even an empty window over a fullscreen app
-        }
+        if (fading || !motion.Settled || motion.Open && !IsMouseOver) return;
+        CompositionTarget.Rendering -= OnFrame;
+        drawing = false;
+        frameTimes?.Add(0); // marks a deliberate stop, so the gap after it is not a dropped frame
+        if (motion.Hidden) Visibility = Visibility.Hidden; // not even an empty window over a fullscreen app
+        if (motion.NextFrame is { } wait) { nextFrame.Interval = wait; nextFrame.Start(); }
     }
 
     MousePoint? ReadMouse()
     {
         if (!Native.GetCursorPos(out var p)) return null; // fails while the lock screen or a UAC prompt is up
         if (p.X < screen.Left || p.X >= screen.Right || p.Y < screen.Top || p.Y >= screen.Bottom) return null;
-        int fromEdge = settings.Side == Side.Right ? screen.Right - 1 - p.X : p.X - screen.Left;
+        int fromEdge = side == Side.Right ? screen.Right - 1 - p.X : p.X - screen.Left;
         return new(fromEdge / screen.Scale, (p.Y - screen.Top) / screen.Scale);
     }
 }

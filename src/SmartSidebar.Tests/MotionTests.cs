@@ -63,8 +63,8 @@ public class MotionTests
             for (int k = 0; k < got.Length; k++)
                 Assert.True(Math.Abs(got[k] - t.Frames[i][k]) < 2e-4, $"frame {i}: {what[k]} should be {t.Frames[i][k]}, is {got[k]}");
             m.Outline(u => u, bounds);
-            Assert.True(bounds.Top >= m.Extent.Top && bounds.Bottom <= m.Extent.Bottom && bounds.Reach <= Motion.Reach,
-                $"frame {i}: the body spans {bounds.Top}..{bounds.Bottom} reaching {bounds.Reach}, the window {m.Extent} reaching {Motion.Reach}");
+            Assert.True(bounds.Top >= 0 && bounds.Bottom <= t.Height && bounds.Reach <= Motion.Reach,
+                $"frame {i}: the body spans {bounds.Top}..{bounds.Bottom} reaching {bounds.Reach}, the window {t.Height} reaching {Motion.Reach}");
         }
     }
 
@@ -182,24 +182,12 @@ public class MotionTests
     public void Can_start_off_screen_and_slide_in()
     {
         var m = Start();
-        m.StartOffScreen();
+        m.Enter(1440, 0.5);
         Assert.False(m.Settled);
         Assert.Equal((0.0, 655.0, 785.0), (m.StripW.X, m.Top.X, m.Bottom.X));
         Run(m, 3, null);
         Assert.True(m.Settled);
         Assert.Equal(6, m.StripW.X, 0.02);
-    }
-
-    [Fact]
-    public void Window_is_only_as_tall_as_it_needs_and_never_leaves_the_screen()
-    {
-        Assert.True(Start().Extent.Bottom - Start().Extent.Top < 760);
-        foreach (double height in new double[] { 600, 1080, 1440, 1600 })
-            foreach (double up in new[] { 0.08, 0.25, 0.5, 0.75, 0.92 })
-            {
-                var e = Start(height, up).Extent;
-                Assert.True(e.Top >= 0 && e.Bottom <= height && e.Bottom > e.Top, $"{height} {up}: {e}");
-            }
     }
 
     // The mockup lets a new alert replace the old one. The app doesn't: the timer goes first, then the Claude alert comes back.
@@ -249,6 +237,42 @@ public class MotionTests
     }
 
     [Fact]
+    public void Items_follow_the_order_and_slide_when_it_changes()
+    {
+        var m = Start();
+        double[] places = [.. m.Items.Select(i => i.Y.X)];
+        Run(m, 1, new(1, 720));
+        m.Order = [5, 0, 1, 2, 3, 4];
+        m.Frame(0.004);
+        Assert.Equal(places[0], m.Items[5].Y.Target);
+        Assert.Equal(places[1], m.Items[0].Y.Target);
+        Assert.InRange(m.Items[5].Y.X, places[0] + 1, places[5]); // on its way
+        Run(m, 3, new(30, places[0]));
+        Assert.Equal(5, m.Hover);
+    }
+
+    [Fact]
+    public void Moves_to_another_height_and_screen_and_keeps_its_state()
+    {
+        var m = Start();
+        m.Click(3); m.Settings = true; m.BigMusic = true; m.Raise(Alert.Ask); m.TimerRunning = true;
+        Run(m, 2, null);
+        m.Fit(1080, 0.25);
+        Run(m, 2, null);
+        var b = new Bounds(); m.Outline(u => u, b);
+        Assert.InRange((b.Top + b.Bottom) / 2, 600, 900);
+        m.Hidden = true; Run(m, 2, null);
+        m.Enter(1600, 0.5);
+        Assert.Equal((0.0, 0.0), (m.StripW.X, m.BubbleW.X));
+        Run(m, 2, null);
+        b = new(); m.Outline(u => u, b);
+        Assert.InRange((b.Top + b.Bottom) / 2, 780, 820);
+        Assert.Equal((true, 3, true, Alert.Ask, true), (m.Settings, m.Pinned, m.BigMusic, m.Showing, m.TimerRunning));
+        m.Settings = false; Run(m, 2, null);
+        Assert.Equal(3, m.Active);
+    }
+
+    [Fact]
     public void Ring_time_zero_rings_until_hovered()
     {
         var m = Start();
@@ -264,13 +288,10 @@ public class MotionTests
     {
         var m = Start();
         Assert.Null(m.NextFrame);
-        m.TimerRunning = true;
-        Run(m, 3, null);
-        Assert.Equal(TimeSpan.FromMilliseconds(500), m.NextFrame);
         m.Raise(Alert.High);
         Run(m, 3, null);
         Assert.Equal(TimeSpan.FromMilliseconds(33), m.NextFrame);
-        m.ClearClaude(); m.TimerRunning = false;
+        m.ClearClaude();
         Run(m, 3, null);
         Assert.Null(m.NextFrame);
         m.Carrying = true;
@@ -298,13 +319,12 @@ public class MotionTests
                     if (what == -1) { m.Carrying = true; }
                     if (what == 0) { m.BigMusic = true; m.Items[0].Bubble = new(276, 402); }
                     if (what >= 0) { Run(m, 1, new(1, (m.Bar.Top + m.Bar.Bottom) / 2)); m.Click(what); }
-                    var (top, bottom) = m.Extent;
                     var place = what >= 0 ? new MousePoint(30, m.Items[what].Y.Target) : new MousePoint(6, (m.Bar.Top + m.Bar.Bottom) / 2);
                     for (int i = 0; i < 300; i++)
                     {
                         m.Mouse = place; m.Frame(1.0 / 144);
                         var b = new Bounds(); m.Outline(u => u, b);
-                        Assert.True(b.Top >= top && b.Bottom <= bottom && b.Reach <= Motion.Reach, $"{height} {up} panel {what}: {b.Top} to {b.Bottom}, {b.Reach} wide, window {top} to {bottom}");
+                        Assert.True(b.Top >= 0 && b.Bottom <= height && b.Reach <= Motion.Reach, $"{height} {up} panel {what}: {b.Top} to {b.Bottom}, {b.Reach} wide");
                     }
                 }
     }

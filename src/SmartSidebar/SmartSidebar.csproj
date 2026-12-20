@@ -10,6 +10,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Resource Include="Fonts\*.ttf" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="WindowTest" />
   </ItemGroup>
 

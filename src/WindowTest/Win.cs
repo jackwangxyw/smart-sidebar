@@ -24,6 +24,11 @@ static class Win
     [DllImport("user32.dll")] public static extern bool PostMessageW(nint w, uint msg, nint a, nint b);
     [DllImport("user32.dll")] static extern nint WindowFromPoint(Point p);
     [DllImport("user32.dll")] static extern nint GetDC(nint w);
+    delegate bool EachWindow(nint w, nint data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EachWindow each, nint data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(nint w, System.Text.StringBuilder text, int length);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(nint w);
+    [DllImport("user32.dll")] static extern nint GetAncestor(nint w, uint which);
     [DllImport("user32.dll")] static extern int ReleaseDC(nint w, nint dc);
     [DllImport("gdi32.dll")] static extern nint CreateCompatibleDC(nint dc);
     [DllImport("gdi32.dll")] static extern nint CreateCompatibleBitmap(nint dc, int w, int h);
@@ -62,6 +67,10 @@ static class Win
     public static nint WindowAt(int x, int y) => WindowFromPoint(new() { X = x, Y = y });
     public static bool IsUnderMouse(nint w) => GetCursorPos(out var p) && WindowFromPoint(p) == w;
 
+    static bool held;
+    public static void Press() { held = true; Send(new Input { Mouse = new() { Flags = 0x2 } }); }
+    public static void Release() { if (held) Send(new Input { Mouse = new() { Flags = 0x4 } }); held = false; }
+    public static void Scroll(int notches) => Send(new Input { Mouse = new() { Flags = 0x800, Data = (uint)(notches * 120) } });
     public static void Click() => Send(new Input { Mouse = new() { Flags = 0x2 } }, new Input { Mouse = new() { Flags = 0x4 } });
 
     public static void Type(char c) => Send(
@@ -84,6 +93,15 @@ static class Win
         }
         throw new InvalidOperationException($"No window called {title}");
     }
+
+    public static nint FindTitled(string part)
+    {
+        nint found = 0;
+        EnumWindows((w, _) => { var t = new System.Text.StringBuilder(300); GetWindowTextW(w, t, 300); if (IsWindowVisible(w) && t.ToString().Contains(part)) found = w; return found == 0; }, 0);
+        return found;
+    }
+    /// <summary>Whether what's under the mouse is this window or a part of it.</summary>
+    public static bool Belongs(nint w) => GetCursorPos(out var p) && GetAncestor(WindowFromPoint(p), 2) == w;
 
     public static bool Cloaked(nint w)
     {

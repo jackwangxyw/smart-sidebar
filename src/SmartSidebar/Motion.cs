@@ -29,12 +29,12 @@ public sealed class Motion
     // The test bench's defaults
     const double Stiffness = 340, Bounce = 0.3, BarWidth = 6, BarLength = 130, OpenDelay = 0.040, CloseDelay = 0.220;
     const double PillLength = 44, PillWidth = 10, HopSpeed = 310, Hump = 58, HumpRound = 64;
-    const double Pitch = 86, Pad = 20, Margin = 40, GearRoom = 82, BounceRoom = 24, Tick = 1.0 / 240;
+    const double Pitch = 86, Pad = 20, Margin = 40, GearRoom = 82, Tick = 1.0 / 240;
     public const double Curve = 36, Strip = 68, GearU = Strip / 2; // GearU: gear center to the edge, and the radius of the curve around it
     public const double Reach = 400; // widest bubble plus the strip, with room for the bounce
     public static readonly ItemSize SettingsSize = new(340, 436), PocketSize = new(124, 130);
 
-    readonly double height, up;
+    double height, up;
     readonly Roles roles;
     readonly Spring[] springs;
     double now;
@@ -54,6 +54,8 @@ public sealed class Motion
     public readonly Spring Round = new(Curve); // corner radius, grows while the bar humps toward a file
     public readonly Spring SettingsFade = new(0); // 1 while the settings cover the bar, keeps the pill off them
     public readonly Item[] Items;
+    /// <summary>The strip from top to bottom, as indexes into <see cref="Items"/>.</summary>
+    public int[] Order;
 
     /// <summary>Null when the mouse isn't on this monitor.</summary>
     public MousePoint? Mouse;
@@ -77,6 +79,7 @@ public sealed class Motion
     {
         (this.height, this.up, this.roles) = (height, up, roles ?? new());
         Items = [.. bubbles.Select(b => new Item(b, height / 2))];
+        Order = [.. Enumerable.Range(0, Items.Length)];
         springs = [StripW, Top, Bottom, BubbleW, BubbleTop, BubbleBottom, GearCurve, Grow, Inset, Round, SettingsFade, .. Items.SelectMany(i => new[] { i.Y, i.Show, i.Size })];
         Place();
         foreach (var s in springs) s.Snap(s.Target);
@@ -135,7 +138,20 @@ public sealed class Motion
             Place();
         }
     }
-    public void StartOffScreen() { StripW.X = BubbleW.X = 0; }
+
+    /// <summary>Moves to another height.</summary>
+    public void Fit(double height, double up) { (this.height, this.up) = (height, up); Place(); }
+
+    /// <summary>Slides in, possibly on another screen.</summary>
+    public void Enter(double height, double up)
+    {
+        hidden = false;
+        Fit(height, up);
+        foreach (var s in new[] { Top, Bottom, BubbleTop, BubbleBottom }) s.Snap(s.Target);
+        StripW.Snap(0); BubbleW.Snap(0);
+        Place();
+    }
+
     public bool OffScreen => Hidden && Math.Max(StripW.X, BubbleW.X) < 1.5;
 
     // ---------- what the app needs to know ----------
@@ -165,25 +181,10 @@ public sealed class Motion
                 || springs.Any(s => Math.Abs(s.Target - s.X) >= 0.01 || Math.Abs(s.V) >= 0.01);
             if (moving || Showing == Alert.Done && !(now - claudeTime > 1)) return TimeSpan.Zero;
             if (Open || hidden) return null;
-            if (Showing is Alert.Ask or Alert.High or Alert.Out) return TimeSpan.FromMilliseconds(33); // only a slow flash
-            return ShowsTimer ? TimeSpan.FromMilliseconds(500) : null;
+            return Showing is Alert.Ask or Alert.High or Alert.Out ? TimeSpan.FromMilliseconds(33) : null; // only a slow flash
         }
     }
     public bool Settled => NextFrame != TimeSpan.Zero;
-
-    /// <summary>The part of the screen's height the sidebar ever draws in.</summary>
-    public (double Top, double Bottom) Extent
-    {
-        get
-        {
-            var bar = BarPlace(PillLength);
-            var strip = StripPlace(Items.Length);
-            double middle = (strip.Top + strip.Bottom) / 2, half = SettingsSize.H / 2;
-            double a = Math.Min(Math.Min(bar.Top - Hump - HumpRound, strip.Top - Curve), middle - half - Curve);
-            double b = Math.Max(Math.Max(bar.Bottom + Hump + HumpRound, strip.Bottom + GearRoom), middle + half + GearRoom);
-            return (Math.Max(0, a - BounceRoom), Math.Min(height, b + BounceRoom));
-        }
-    }
 
     /// <summary>The closed bar.</summary>
     public (double Top, double Bottom) Bar => BarPlace(0);
@@ -347,8 +348,9 @@ public sealed class Motion
         var bar = BarPlace(pill ? PillLength : 0);
         var strip = StripPlace(Items.Count(i => i.Available));
         int n = 0;
-        foreach (var it in Items)
+        foreach (int i in Order)
         {
+            var it = Items[i];
             if (!it.Available) continue;
             it.Y.Target = strip.Top + Pad + Pitch * (n++ + 0.5);
             if (it.Show.X < 0.02) it.Y.Snap(it.Y.Target);

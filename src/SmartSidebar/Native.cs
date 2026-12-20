@@ -70,6 +70,12 @@ static class Native
         return screens;
     }
 
+    public static string ClassOf(nint window)
+    {
+        var name = new char[64];
+        return new(name, 0, GetClassNameW(window, name, name.Length));
+    }
+
     /// <summary>Visible windows from front to back, without <paramref name="self"/>.</summary>
     public static IEnumerable<Beneath> WindowsBelow(nint self)
     {
@@ -77,9 +83,7 @@ static class Native
         {
             if (w == self || !IsWindowVisible(w) || IsIconic(w) || !GetWindowRect(w, out var rect)) continue;
             if (DwmGetWindowAttribute(w, 14, out int cloaked, 4) == 0 && cloaked != 0) continue; // on another virtual desktop
-            var name = new char[16];
-            string cls = new(name, 0, GetClassNameW(w, name, name.Length));
-            yield return new(w, rect.Area, IsZoomed(w), (GetWindowLongPtrW(w, ExStyle) & (ClickThrough | NoActivate)) != 0, cls is "Progman" or "WorkerW");
+            yield return new(w, rect.Area, IsZoomed(w), (GetWindowLongPtrW(w, ExStyle) & (ClickThrough | NoActivate)) != 0, ClassOf(w) is "Progman" or "WorkerW");
         }
     }
 

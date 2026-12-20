@@ -6,8 +6,9 @@ using System.Windows.Media.Imaging;
 using SmartSidebar;
 using WindowTest;
 
-// WindowTest <sidebar exe> <output folder> <smooth|idle|clicks|focus|desktops|look|front> [left edge of the monitor to use]
+// WindowTest <sidebar exe, or - for pretend data> <output folder> <smooth|idle|clicks|focus|desktops|look|front|use|explorer> [left edge of the monitor to use]
 // Covers the monitor with a plain window, simulates the mouse and keyboard, prints results.
+// WindowTest - - bench --panel on   runs the sidebar with pretend data and a panel to set things off.
 // WindowTest - - places   needs neither mouse nor focus, so it can run while somebody uses the PC.
 static class Program
 {
@@ -24,10 +25,11 @@ static class Program
     {
         (exe, outDir) = (args[0], args[1]);
         if (args[2] == "places") return Places();
+        if (args[2] == "bench") return Bench.Run(args);
         var screens = Native.AllScreens();
         screen = args.Length > 3 ? screens.Single(s => s.Left == int.Parse(args[3])) : Screens.Pick(screens, null)!;
         model = NewModel();
-        Action test = args[2] switch { "smooth" => Smooth, "idle" => Idle, "clicks" => Clicks, "focus" => Focus, "desktops" => Desktops, "look" => Look, "front" => Front, _ => throw new ArgumentException(args[2]) };
+        Action test = args[2] switch { "smooth" => Smooth, "idle" => Idle, "clicks" => Clicks, "focus" => Focus, "desktops" => Desktops, "look" => Look, "front" => Front, "use" => Use, "explorer" => Explorer, _ => throw new ArgumentException(args[2]) };
 
         Win.SetThreadExecutionState(0x80000000 | 1 | 2); // keep the screen on while this runs
         Win.timeBeginPeriod(1);
@@ -41,6 +43,7 @@ static class Program
         {
             try { Thread.Sleep(700); test(); Win.MoveTo(mouse.X, mouse.Y); }
             catch (Exception e) { error = e; }
+            finally { Win.Release(); } // never leave the button held down
             app.Dispatcher.Invoke(() => { if (Win.GetForegroundWindow() == backdrop.Handle) Win.SetForegroundWindow(front); app.Shutdown(); });
         }).Start();
         app.Run();
@@ -65,7 +68,7 @@ static class Program
         {
             string file = Path.Combine(outDir, "settings.json");
             new Settings(Monitor: screen.Id).Save(file);
-            Process = Process.Start(exe, ["--settings", file, .. more]);
+            Process = exe == "-" ? Process.Start(Environment.ProcessPath!, ["-", "-", "bench", "--settings", file, .. more]) : Process.Start(exe, ["--settings", file, .. more]);
             Window = Win.WindowOf(Process, "Smart Sidebar");
             Thread.Sleep(1200);
         }
@@ -86,14 +89,14 @@ static class Program
         tries.InsertRange(5, screens.Where(s => !s.Primary).SelectMany(s => new Settings[] { new(Monitor: s.Id), new(Side.Left, 0.5, s.Id) }));
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        var window = new SidebarWindow(tries[0], 0, null);
+        var window = new SidebarWindow(tries[0], new(() => 0), new(() => 0));
         window.Show();
         nint handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
         new Thread(() =>
         {
             foreach (var t in tries)
             {
-                app.Dispatcher.Invoke(() => window.Apply(t));
+                app.Dispatcher.Invoke(() => window.Change(t));
                 Thread.Sleep(1800);
                 var s = Screens.Pick(screens, t.Monitor)!;
                 var bar = new Motion(Bubbles, (s.Bottom - s.Top) / s.Scale, t.Up).Bar;
@@ -197,7 +200,7 @@ static class Program
         using var bar = new Sidebar();
         Away();
         Try("closed", null);
-        foreach (int i in new[] { 0, 3, 4, 5 }) Try($"open on item {i + 1}", i);
+        foreach (int i in new[] { 1, 3, 4, 5 }) Try($"open on item {i + 1}", i);
 
         void Try(string state, int? item)
         {
@@ -224,12 +227,14 @@ static class Program
             {
                 if (item is { } i) OpenAt(i); else Away();
                 int before = backdrop.Dispatcher.Invoke(() => backdrop.Clicks.Count);
-                Move(-p.X - 1, p.Y); Win.Click(); Thread.Sleep(60);
-                bool through = backdrop.Dispatcher.Invoke(() => backdrop.Clicks.Count) > before;
+                Move(-p.X - 1, p.Y);
+                bool through;
+                if (inside) { Thread.Sleep(60); through = !Win.IsUnderMouse(bar.Window); } // a click would press buttons
+                else { Win.Click(); Thread.Sleep(60); through = backdrop.Dispatcher.Invoke(() => backdrop.Clicks.Count) > before; }
                 if (through && inside) { wrongThrough++; Console.WriteLine($"      went through the body at {p}"); }
                 if (!through && !inside) { wrongBlocked++; Console.WriteLine($"      was blocked outside the body at {p}"); }
             }
-            Check(wrongThrough + wrongBlocked == 0, $"{state}: {points.Count(x => !x.Inside)} clicks outside went through, {points.Count(x => x.Inside)} inside were caught (wrong: {wrongBlocked} and {wrongThrough})");
+            Check(wrongThrough + wrongBlocked == 0, $"{state}: {points.Count(x => !x.Inside)} clicks outside went through, {points.Count(x => x.Inside)} points inside belong to the sidebar (wrong: {wrongBlocked} and {wrongThrough})");
         }
     }
 
@@ -349,9 +354,10 @@ static class Program
                 Thread.Sleep(500);
                 OpenAt(1);
                 if (!Win.IsUnderMouse(bar.Window)) throw new InvalidOperationException("Something covers the sidebar, not clicking");
+                Move(68 + 16 + 33, ItemV(1) + 15); Thread.Sleep(400); // the Open button of Claude's bubble
                 Win.Click(); Thread.Sleep(1500);
                 string name = $"desktop {Array.IndexOf(all, there) + 1}";
-                Check(Win.CurrentDesktop == there, $"clicking the icon went to {name}");
+                Check(Win.CurrentDesktop == there, $"Open went to {name}");
                 Check(backdrop.Dispatcher.Invoke(() => manager.GetWindowDesktopId(target)) == there, $"the window stayed on {name}");
                 Check(Win.GetForegroundWindow() == target, "and it has focus");
                 Away();
@@ -361,20 +367,149 @@ static class Program
         Check(Win.CurrentDesktop == start, "back on the desktop it started on");
     }
 
+    // ---------- dragging files ----------
+    static void Glide(double u, double v, double seconds)
+    {
+        Win.GetCursorPos(out var p);
+        double u0 = (screen.Right - 1 - p.X) / screen.Scale, v0 = (p.Y - screen.Top) / screen.Scale;
+        for (var clock = Stopwatch.StartNew(); clock.Elapsed.TotalSeconds < seconds; Thread.Sleep(4)) { double t = clock.Elapsed.TotalSeconds / seconds; Move(u0 + (u - u0) * t, v0 + (v - v0) * t); }
+        Move(u, v);
+    }
+
+    static void Picture(string name)
+    {
+        int w = (int)(400 * screen.Scale);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(Win.Picture(screen.Right - w, screen.Top, w, screen.Bottom - screen.Top)));
+        using var file = File.Create(Path.Combine(outDir, $"look-{name}.png"));
+        png.Save(file);
+    }
+
+    static Settings Saved => JsonSettings(Path.Combine(outDir, "settings.json"));
+    static Settings JsonSettings(string path) { var s = Settings.Load(path, out bool damaged); if (damaged) throw new InvalidOperationException("The sidebar wrote a damaged settings file"); return s; }
+
+    // A real Explorer window on a temporary folder, and a file dragged out of it.
+    static void Explorer()
+    {
+        string folder = Directory.CreateTempSubdirectory("smart-sidebar-explorer-").FullName, file = Path.Combine(folder, "test part.step");
+        File.WriteAllText(file, "x");
+        Process.Start("explorer.exe", folder);
+        nint window = 0;
+        for (int i = 0; i < 100 && window == 0; i++) { Thread.Sleep(100); window = Win.FindTitled(Path.GetFileName(folder)); }
+        if (window == 0) throw new InvalidOperationException("Explorer didn't open");
+        try
+        {
+            backdrop.Dispatcher.Invoke(() => backdrop.Topmost = false);
+            Native.PlaceOnTop(window, new(screen.Left + 200, screen.Top + 300, screen.Left + 1300, screen.Top + 1000));
+            Thread.Sleep(1500);
+            var item = System.Windows.Automation.AutomationElement.FromHandle(window).FindFirst(System.Windows.Automation.TreeScope.Descendants,
+                new System.Windows.Automation.AndCondition(new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.NameProperty, "test part.step"),
+                    new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.ControlTypeProperty, System.Windows.Automation.ControlType.ListItem)))
+                ?? throw new InvalidOperationException("Explorer doesn't show the file");
+            var r = item.Current.BoundingRectangle;
+            using var bar = new Sidebar();
+            Win.MoveTo(r.Left + r.Width / 2, r.Top + r.Height / 2); Thread.Sleep(300);
+            if (!Win.Belongs(window)) throw new InvalidOperationException("Something covers the Explorer window, not dragging");
+            Win.Press(); Thread.Sleep(150);
+            Glide(700, MidV - 100, 0.5); Glide(120, MidV - 30, 0.6); Thread.Sleep(400); Picture("explorer-near");
+            Glide(4, MidV, 0.4); Thread.Sleep(700); Picture("explorer-pocket");
+            Glide(50, MidV, 0.3); Win.Release(); Thread.Sleep(350); Picture("explorer-landed");
+            Thread.Sleep(1800);
+            Check(Saved.Shelf is [var kept] && kept == file, $"the file from Explorer is on the shelf: {string.Join(", ", Saved.Shelf ?? [])}");
+            Check(File.Exists(file), "and still in its folder");
+            Away();
+        }
+        finally { Win.PostMessageW(window, 0x10, 0, 0); Thread.Sleep(500); Directory.Delete(folder, true); }
+    }
+
+    // ---------- using it ----------
+    static void Use()
+    {
+        double gear = ItemV(5) + 63 + 34, settings = MidV - Motion.SettingsSize.H / 2;
+        void Press(double u, double v, int wait = 900) { Move(u, v); Thread.Sleep(200); Win.Click(); Thread.Sleep(wait); }
+        void Drag(double u0, double v0, double u1, double v1) { Move(u0, v0); Thread.Sleep(200); Win.Press(); Thread.Sleep(80); Glide(u1, v1, 0.4); Thread.Sleep(80); Win.Release(); Thread.Sleep(700); }
+        string file = Path.Combine(outDir, "dropped.step"); File.WriteAllText(file, "x");
+        using var bar = new Sidebar();
+        double R(double x) => 340 - x; // x inside the settings panel
+
+        // settings
+        OpenAt(5); Press(Motion.GearU, gear);
+        Press(R(87), settings + 36);
+        Drag(R(100), settings + 68 + 16 + 5 * 32, R(100), settings + 68 + 10);
+        Check(Saved.FullOrder[0] == ItemId.Timer, $"dragged the timer to the top: {string.Join(" ", Saved.FullOrder)}"); Picture("use-order");
+        Drag(R(100), settings + 68 + 16, R(100), settings + 68 + 300);
+        Check(Saved.FullOrder.SequenceEqual(Enum.GetValues<ItemId>()), $"and back down: {string.Join(" ", Saved.FullOrder)}");
+        Press(R(100), settings + 68 + 16 + 2 * 32); Check(!Saved.IsOn(ItemId.Codex), "turned Codex off");
+        Press(R(40), settings + 36);
+        Drag(R(170), settings + 219, R(60), settings + 219); double low = Saved.Up;
+        Check(low is > 0.08 and < 0.3, $"dragged the height slider down to {low}"); Picture("use-low");
+        Away(); Thread.Sleep(500);
+        double tall = (screen.Bottom - screen.Top) / screen.Scale, moved = Math.Min(tall * (1 - low), tall - 235 - 82) - 218; // five items are left, so the strip is 470 long
+        Press(R(150), moved + 68 + 24 + 75 + 18); // "Halfway"
+        Check(Saved.Up == 0.5, $"clicked Halfway: {Saved.Up}");
+        Press(R(90), settings + 68 + 24 + 18, 2500); Check(Saved.Side == Side.Left, "clicked Left");
+        Check(Win.WindowAt(screen.Left + 100, (screen.Top + screen.Bottom) / 2) == bar.Window, "the settings came back on the left side");
+        double L(double x) => (screen.Right - screen.Left) / screen.Scale - 1 - x;
+        Press(L(240), settings + 68 + 24 + 18, 2500); Check(Saved.Side == Side.Right, "clicked Right");
+        Press(R(302), settings + 36); Away();
+
+        // timer: scroll, start, and the pill
+        double TimerRow() => ItemV(4) + 43; // five items now, so the last one sits half a row higher
+        Move(1, MidV); Thread.Sleep(150); Move(34, TimerRow()); Thread.Sleep(1200);
+        Win.Scroll(3); Thread.Sleep(700); Picture("use-scrolled");
+        Press(68 + 262 - 229, TimerRow() + 20); Thread.Sleep(1200); Picture("use-running"); Away(); Thread.Sleep(600); Picture("use-pill");
+        Check(Saved.BigMusic == false, "music is small");
+
+        // a file in, then out again
+        backdrop.Dispatcher.Invoke(() => backdrop.DragFiles = [file]);
+        Move(900, MidV - 200); Win.Press(); Thread.Sleep(100); Glide(700, MidV - 150, 0.3); Glide(120, MidV - 30, 0.5); Thread.Sleep(300); Picture("use-near");
+        Glide(4, MidV, 0.3); Thread.Sleep(600); Glide(50, MidV, 0.2); Picture("use-pocket"); Win.Release();
+        for (int i = 0; i < 6; i++) { Thread.Sleep(150); Picture($"use-swallow{i}"); }
+        Thread.Sleep(1200);
+        Check(Saved.Shelf is [var kept] && kept == file, $"the dropped file is on the shelf: {string.Join(", ", Saved.Shelf ?? [])}");
+        Check(File.Exists(file), "and still where it was");
+        backdrop.Dispatcher.Invoke(() => backdrop.DragFiles = []);
+        Away(); Move(1, MidV); Thread.Sleep(150); double shelf = ItemV(3) + 43; Move(34, shelf); Thread.Sleep(1200); Picture("use-shelf");
+        Move(68 + 296 - 45, shelf); Thread.Sleep(300); Win.Press(); Thread.Sleep(100); Glide(900, MidV, 0.6); Thread.Sleep(200); Win.Release(); Thread.Sleep(1200);
+        Check(backdrop.Dispatcher.Invoke(() => backdrop.Received.ToArray()) is [var got] && got == file, "dragged it out into another window");
+        Check(Saved.Shelf is not { Length: > 0 }, "and it left the shelf");
+        Check(File.Exists(file), "and still where it was");
+    }
+
     // ---------- look ----------
     static void Look()
     {
-        using var bar = new Sidebar();
-        foreach (var (name, item) in new (string, int?)[] { ("idle", null), ("music", 0), ("system", 3), ("shelf", 4), ("timer", 5) })
+        void Shot(string name)
         {
-            if (item is { } i) OpenAt(i); else Away();
-            Thread.Sleep(1500);
+            Win.CheckAlone();
             int w = (int)(400 * screen.Scale);
             var png = new PngBitmapEncoder();
             png.Frames.Add(BitmapFrame.Create(Win.Picture(screen.Right - w, screen.Top, w, screen.Bottom - screen.Top)));
             using var file = File.Create(Path.Combine(outDir, $"look-{name}.png"));
             png.Save(file);
         }
+        void Press(double u, double v) { Move(u, v); Thread.Sleep(200); Win.Click(); Thread.Sleep(1500); }
+        double top = ItemV(0) - 63, gear = ItemV(5) + 63 + 34, settings = MidV - Motion.SettingsSize.H / 2; // the strip's top, the gear, the top of the settings
+        string[] names = ["music", "claude", "codex", "system", "shelf", "timer"];
+        using (var bar = new Sidebar("--still", "on"))
+        {
+            Shot("idle");
+            for (int i = 0; i < 6; i++) { OpenAt(i); Shot(names[i]); }
+            Press(Motion.GearU, gear); Move(170, settings + 300); Thread.Sleep(600); Shot("settings");
+            Press(340 - 80, settings + 36); Move(170, settings + 410); Thread.Sleep(600); Shot("settings-items");
+            Press(340 - 140, settings + 36); Move(170, settings + 410); Thread.Sleep(600); Shot("settings-timer");
+            Press(38, settings + 36); Away(); Shot("closed-again");
+            OpenAt(3); Press(34, ItemV(3)); Away(); Shot("pinned");
+            OpenAt(0); Press(230, top + 47); Shot("music-big");
+            Press(68 + 276 - 100, top + 200); Shot("music-small-again");
+        }
+        foreach (var (name, steps, item) in new (string, string, int?)[] { ("done", "0.1:0", null), ("ask", "0.1:1", null), ("out", "0.1:4", null), ("claude-message", "0.1:0", 1) })
+            using (var bar = new Sidebar("--still", "on", "--do", steps))
+            {
+                if (item is { } i) OpenAt(i); else Thread.Sleep(1200);
+                Shot(name);
+                Away();
+            }
         Console.WriteLine("saved pictures");
     }
 }

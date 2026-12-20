@@ -1,0 +1,180 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace SmartSidebar;
+
+/// <summary>One icon of the strip.</summary>
+sealed class StripIcon : Tap
+{
+    readonly TranslateTransform move = new();
+    readonly ScaleTransform size = new();
+    readonly Ring? ring;
+    readonly TextBlock caption = Ui.Text(14, 16, Ui.Medium, Ui.Ink).Tabular();
+    readonly Picture? picture;
+
+    public StripIcon(string name, string? icon, Color accent, bool disc = false) : base(pressed: 1)
+    {
+        (Width, Height) = (Motion.Strip, 86);
+        this.Named(name);
+        RenderTransform = new TransformGroup { Children = { size, move } };
+        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var face = new Grid { Width = 44, Height = 44 };
+        if (icon == null) face.Children.Add(picture = new Picture { Radius = 14 });
+        else
+        {
+            if (disc) face.Children.Add(new Border { CornerRadius = new(22), Background = Ui.Disc });
+            else face.Children.Add(ring = new Ring(accent));
+            face.Children.Add(new Icon(icon, 19) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+            caption.Margin = new(0, 7, 0, 0);
+            caption.HorizontalAlignment = HorizontalAlignment.Center;
+        }
+        stack.Children.Add(face);
+        if (icon != null) stack.Children.Add(caption);
+        Child = stack;
+        Opacity = 0;
+    }
+
+    public double Percent { set => ring!.Percent = value; }
+    public string Caption { set => caption.Text = value; }
+    public ImageSource? Image { set => picture!.Image = value; }
+
+    /// <summary>Grows and shrinks four times, for a timer that ends while the strip is open.</summary>
+    public void Throb()
+    {
+        var beat = new System.Windows.Media.Animation.DoubleAnimation(1, 1.22, TimeSpan.FromMilliseconds(210))
+        {
+            AutoReverse = true, RepeatBehavior = new(4), FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop,
+            EasingFunction = new System.Windows.Media.Animation.SineEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseInOut },
+        };
+        var face = (Grid)((StackPanel)Child).Children[0];
+        face.RenderTransformOrigin = new(0.5, 0.5);
+        var scale = new ScaleTransform();
+        face.RenderTransform = scale;
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, beat);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, beat);
+    }
+
+    public void Place(Item item, double left)
+    {
+        double shown = Math.Clamp(item.Show.X, 0, 1);
+        var visible = shown > 0.005 ? Visibility.Visible : Visibility.Hidden;
+        if (Visibility != visible) Visibility = visible;
+        IsHitTestVisible = item.Show.Target == 1;
+        if (visible == Visibility.Hidden) return;
+        Opacity = shown;
+        size.ScaleX = size.ScaleY = (0.6 + 0.4 * shown) * item.Size.X;
+        (move.X, move.Y) = (left, item.Y.X - 43);
+    }
+}
+
+/// <summary>Everything on the screen: the black body with its pill, the strip's icons, the panels and the gear.</summary>
+sealed class SidebarView : Canvas
+{
+    readonly Body body = new();
+    readonly Canvas contents = new(); // cut off at the body's outline
+    readonly Tap gear;
+    readonly ScaleTransform gearScale = new();
+    readonly TranslateTransform gearMove = new();
+    readonly RotateTransform gearTurn = new();
+
+    public readonly StripIcon[] Icons =
+    [
+        new("Music", null, default), new("Claude usage", "claude", Ui.ClaudeOrange), new("Codex usage", "codex", Ui.CodexLavender),
+        new("System", "pc", Ui.SystemGreen), new("Shelf", "shelf", Ui.ShelfGray, disc: true), new("Timer", "timer", Ui.TimerBlue),
+    ];
+    public readonly MusicPanel Music;
+    public readonly UsagePanel Claude = new("Claude"), Codex = new("Codex");
+    public readonly SystemPanel Load = new();
+    public readonly ShelfPanel Shelf = new();
+    public readonly TimerPanel Timer;
+    public readonly SettingsPanel Settings = new();
+    public readonly PocketPanel Pocket = new();
+    public readonly Panel[] Panels; // in the same order as the icons
+    public event Action? GearClicked;
+
+    public SidebarView(Player player, Countdown timer)
+    {
+        (Music, Timer) = (new(player), new(timer));
+        Panels = [Music, Claude, Codex, Load, Shelf, Timer];
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
+        TextOptions.SetTextRenderingMode(this, TextRenderingMode.Grayscale);
+        TextOptions.SetTextHintingMode(this, TextHintingMode.Animated); // no snapping to whole pixels while it moves
+
+        var icon = new Icon("gear", 23) { RenderTransformOrigin = new(0.5, 0.5), RenderTransform = gearTurn };
+        gear = new Tap(icon, Colors.Black, Colors.Black, 1)
+        {
+            Width = 50, Height = 50, CornerRadius = new(25), RenderTransformOrigin = new(0.5, 0.5), Visibility = Visibility.Hidden,
+            RenderTransform = new TransformGroup { Children = { gearScale, gearMove } },
+        }.Named("Settings");
+        gear.MouseEnter += (_, _) => Ui.Animate(gearTurn, RotateTransform.AngleProperty, 60, 0.5, Ui.Pop);
+        gear.MouseLeave += (_, _) => Ui.Animate(gearTurn, RotateTransform.AngleProperty, 0, 0.5, Ui.Pop);
+        gear.Click += () => GearClicked?.Invoke();
+
+        Children.Add(body); Children.Add(contents); Children.Add(gear);
+        foreach (var p in Panels) contents.Children.Add(p);
+        foreach (var i in Icons) contents.Children.Add(i);
+        contents.Children.Add(Pocket); contents.Children.Add(Settings);
+    }
+
+    /// <returns>Something is still fading.</returns>
+    public bool Draw(Motion m, Side side, double width, double seconds, Func<Alert, Brush> color)
+    {
+        bool right = side == Side.Right, fading = false;
+        contents.Clip = body.Draw(m, u => right ? width - u : u, color);
+
+        double edge = m.ContentEdge;
+        Music.Grow(Math.Clamp(Math.Min(m.Grow.X, (m.BubbleBottom.X - m.BubbleTop.X - 94) / 308), 0, 1)); // so the cover can't outgrow the bubble
+        void Show(Panel p, bool on, double under = 0) =>
+            fading |= p.Show(on, right ? width - edge : edge - p.Box.W, m.BubbleTop.X, under, seconds);
+        for (int i = 0; i < Panels.Length; i++)
+        {
+            double w = Panels[i].Box.W;
+            Show(Panels[i], m.Active == i && !m.Settings && !m.Hidden && m.BubbleW.X - m.Inset.X > w * 0.8, m.Inset.X - (edge - w));
+            Icons[i].Place(m.Items[i], right ? width - Motion.Strip : 0);
+        }
+        Show(Pocket, m.Pocket && m.BubbleW.X > Pocket.Box.W * 0.6);
+        Show(Settings, m.Settings && !m.Hidden && m.BubbleW.X > Settings.Box.W * 0.7);
+
+        double scale = Math.Max(0, m.GearCurve.X);
+        gear.Visibility = scale < 0.02 ? Visibility.Hidden : Visibility.Visible;
+        gearScale.ScaleX = gearScale.ScaleY = scale;
+        (gearMove.X, gearMove.Y) = ((right ? width - Motion.GearU : Motion.GearU) - 25, m.GearY - 25);
+        return fading;
+    }
+
+    sealed class Body : FrameworkElement
+    {
+        readonly DrawingVisual visual = new();
+        public Body() => AddVisualChild(visual);
+        protected override int VisualChildrenCount => 1;
+        protected override Visual GetVisualChild(int index) => visual;
+
+        public Geometry Draw(Motion m, Func<double, double> toX, Func<Alert, Brush> color)
+        {
+            var shape = new StreamGeometry();
+            using (var context = shape.Open()) m.Outline(toX, new PathWriter(context));
+            shape.Freeze();
+            using var dc = visual.RenderOpen();
+            dc.DrawGeometry(Brushes.Black, null, shape);
+            var p = m.Pill();
+            if (p.TrackOpacity <= 0) return shape;
+            double x = toX(p.U) - p.Thick / 2, r = p.Thick / 2;
+            dc.PushOpacity(p.TrackOpacity);
+            dc.DrawRoundedRectangle(Ui.PillTrack, null, new(x, p.Top, p.Thick, p.Length), r, r);
+            dc.Pop();
+            dc.PushOpacity(p.DrainOpacity);
+            dc.DrawRoundedRectangle(color(p.Alert), null, new(x, p.DrainTop, p.Thick, p.DrainLength), r, r);
+            dc.Pop();
+            return shape;
+        }
+    }
+
+    readonly struct PathWriter(StreamGeometryContext c) : IPath
+    {
+        public void Move(double x, double y) => c.BeginFigure(new(x, y), true, true);
+        public void Line(double x, double y) => c.LineTo(new(x, y), false, false);
+        public void Curve(double x1, double y1, double x2, double y2, double x, double y) => c.BezierTo(new(x1, y1), new(x2, y2), new(x, y), false, false);
+        public void Close() { }
+    }
+}
