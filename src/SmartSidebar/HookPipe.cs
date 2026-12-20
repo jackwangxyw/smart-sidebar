@@ -1,7 +1,9 @@
 using System.IO;
 using System.IO.Pipes;
 using System.Security.Principal;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace SmartSidebar;
 
@@ -18,14 +20,14 @@ static class HookPipe
     {
         try
         {
-            if (JsonSerializer.Deserialize<HookInput>(input) is not { Name: { } happened } hook) return;
+            if (JsonNode.Parse(input) is not JsonObject hook || hook["hook_event_name"] == null) return;
             using var pipe = new NamedPipeClientStream(".", name, PipeDirection.Out, PipeOptions.None, TokenImpersonationLevel.Anonymous);
             pipe.Connect(100);
-            pipe.Write(JsonSerializer.SerializeToUtf8Bytes(new { @event = happened, cwd = project ?? hook.Folder, pid = int.TryParse(claude, out int id) ? id : 0 }));
+            var message = new JsonObject { ["event"] = hook["hook_event_name"]!.DeepClone(), ["cwd"] = project ?? hook["cwd"]?.DeepClone(), ["pid"] = int.TryParse(claude, out int id) ? id : 0 };
+            pipe.Write(Encoding.UTF8.GetBytes(message.ToJsonString()));
         }
         catch (Exception e) when (e is JsonException or TimeoutException or IOException or UnauthorizedAccessException) { } // no sidebar is running, or it's quitting right now
     }
-    sealed record HookInput([property: System.Text.Json.Serialization.JsonPropertyName("hook_event_name")] string? Name, [property: System.Text.Json.Serialization.JsonPropertyName("cwd")] string? Folder);
 
     /// <param name="heard">Called on the thread this was started on.</param>
     public static async Task Listen(string name, Action<ClaudeEvent> heard, CancellationToken stop)
@@ -37,7 +39,7 @@ static class HookPipe
             {
                 await pipe.WaitForConnectionAsync(stop);
                 using var slow = CancellationTokenSource.CreateLinkedTokenSource(stop);
-                slow.CancelAfter(2000); // a script that hangs mustn't block the next one
+                slow.CancelAfter(2000); // a hook that hangs mustn't block the next one
                 var bytes = new byte[Most];
                 int length = await pipe.ReadAtLeastAsync(bytes, Most, throwOnEndOfStream: false, slow.Token);
                 if (ClaudeEvent.Parse(System.Text.Encoding.UTF8.GetString(bytes, 0, length)) is { } e) heard(e);

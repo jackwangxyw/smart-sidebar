@@ -6,6 +6,7 @@ namespace SmartSidebar.Tests;
 public sealed class ClaudeCodeTests
 {
     const string Exe = @"C:\Users\a b\Programs\Smart Sidebar\SmartSidebar.exe", Slashes = "C:/Users/a b/Programs/Smart Sidebar/SmartSidebar.exe";
+    const string Line = """C:/\"Users/a b/Programs/Smart Sidebar/SmartSidebar.exe\" """; // starts in Git Bash and in PowerShell
     const string Mine = """
         {
           "model": "opus",
@@ -19,7 +20,7 @@ public sealed class ClaudeCodeTests
         """;
 
     static void Same(string expected, string actual) => Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), JsonNode.Parse(actual)), actual);
-    static string Connect(string settings, out string? before, bool bash = true) => ClaudeCode.Connect(settings, Exe, bash, out before);
+    static string Connect(string settings, out string? before) => ClaudeCode.Connect(settings, Exe, out before);
 
     [Fact]
     public void Connecting_adds_hooks_and_wraps_the_status_line()
@@ -27,7 +28,7 @@ public sealed class ClaudeCodeTests
         string now = Connect(Mine, out string? before);
         Same("""{ "type": "command", "command": "python C:/x/line.py", "padding": 1 }""", before!);
         var s = JsonNode.Parse(now)!;
-        Same($$"""{ "type": "command", "command": "\"{{Slashes}}\" --statusline", "padding": 1 }""", s["statusLine"]!.ToJsonString());
+        Same($$"""{ "type": "command", "command": "{{Line}}--statusline", "padding": 1 }""", s["statusLine"]!.ToJsonString());
         Assert.Equal(2, s["hooks"]!["Stop"]!.AsArray().Count);
         Same($$"""{ "hooks": [{ "type": "command", "command": "{{Slashes}}", "args": ["--hook"], "timeout": 15, "async": true }] }""", s["hooks"]!["Stop"]![1]!.ToJsonString());
         Assert.Equal("permission_prompt|elicitation_dialog|elicitation_url_dialog", (string?)s["hooks"]!["Notification"]![0]!["matcher"]);
@@ -56,7 +57,7 @@ public sealed class ClaudeCodeTests
     [Fact]
     public void Another_copy_takes_over()
     {
-        string other = ClaudeCode.Connect(Mine, @"D:\old\SmartSidebar.exe", true, out _);
+        string other = ClaudeCode.Connect(Mine, @"D:\old\SmartSidebar.exe", out _);
         Assert.False(ClaudeCode.Connected(other, Exe));
         string now = Connect(other, out string? before);
         Assert.Null(before);
@@ -73,11 +74,7 @@ public sealed class ClaudeCodeTests
         Assert.Equal("new one", (string?)JsonNode.Parse(ClaudeCode.Disconnect(s.ToJsonString(), before))!["statusLine"]!["command"]);
     }
 
-    [Fact]
-    public void Without_Git_Bash_the_command_works_in_PowerShell() =>
-        Assert.Equal("powershell -NoProfile -Command \"& 'C:/it''s/SmartSidebar.exe' --statusline\"", (string?)JsonNode.Parse(ClaudeCode.Connect("{}", @"C:\it's\SmartSidebar.exe", false, out _))!["statusLine"]!["command"]);
-
-    [Theory, InlineData("["), InlineData("[]"), InlineData("null"), InlineData("\"x\""), InlineData("{ // note\n}"), InlineData("""{ "a": 1, "a": 2 }"""), InlineData("""{ "hooks": { "Stop": [], "Stop": [] } }"""), InlineData("""{ "hooks": [] }"""), InlineData("""{ "hooks": { "Stop": {} } }""")]
+    [Theory, InlineData("["), InlineData("[]"), InlineData("null"), InlineData("\"x\""), InlineData("{ // note\n}"), InlineData("""{ "a": 1, "a": 2 }"""), InlineData("""{ "hooks": { "Stop": [], "Stop": [] } }"""), InlineData("""{ "statusLine": { "command": "a", "command": "b" } }"""), InlineData("""{ "hooks": { "Stop": [{ "hooks": [{ "command": "a", "command": "b" }] }] } }"""), InlineData("""{ "hooks": [] }"""), InlineData("""{ "hooks": { "Stop": {} } }""")]
     public void Doesnt_touch_settings_it_doesnt_understand(string settings)
     {
         Assert.Throws<FormatException>(() => Connect(settings, out _));

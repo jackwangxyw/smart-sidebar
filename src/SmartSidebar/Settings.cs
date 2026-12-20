@@ -61,12 +61,14 @@ public sealed record Settings(Side Side = Side.Right, double Up = 0.5, string? M
         return new();
     }
 
+    public void Save(string path) => Write(path, JsonSerializer.Serialize(this, Json));
+
     // Written next to the real file and swapped in, so a crash halfway can't damage it.
-    public void Save(string path)
+    public static void Write(string path, string text)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string temporary = path + ".new";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(this, Json));
+        File.WriteAllText(temporary, text);
         File.Move(temporary, path, overwrite: true);
     }
 }

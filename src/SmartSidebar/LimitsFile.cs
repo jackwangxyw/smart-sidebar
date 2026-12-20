@@ -19,36 +19,36 @@ static class LimitsFile
     /// <returns>What has to be in the file now. Null if it's fine as it is.</returns>
     public static string? Merge(string? file, string status, string? account, double now)
     {
-        var old = Parse(file);
-        string? known = Text(old["account"]);
+        var to = Parse(file);
+        string? known = Text(to["account"]);
         account ??= known;
         if (known != null && known != account)
         {
             var previous = new JsonObject();
-            foreach (string name in Windows) if (Window(old[name]) is { } w) previous[name] = w.Resets;
-            old = new() { ["previous"] = previous };
+            foreach (string name in Windows) if (Window(to[name]) is { } w) previous[name] = w.Resets;
+            to = new() { ["previous"] = previous };
         }
-        var to = old.DeepClone().AsObject();
         to["account"] = account;
         var limits = Parse(status)["rate_limits"] as JsonObject;
         foreach (string name in Windows)
         {
-            if (Window(limits?[name]) is not { } w || Number((old["previous"] as JsonObject)?[name]) == w.Resets) continue;
-            if (Window(old[name]) is { } before && (w.Resets, w.Used).CompareTo((before.Resets, before.Used)) <= 0) continue;
+            if (Window(limits?[name]) is not { } w || Number((to["previous"] as JsonObject)?[name]) == w.Resets) continue;
+            if (Window(to[name]) is { } before && w.CompareTo(before) <= 0) continue;
             to[name] = new JsonObject { ["used_percentage"] = w.Used, ["resets_at"] = w.Resets };
             to["at"] = now;
         }
         return JsonNode.DeepEquals(to, Parse(file)) ? null : to.ToJsonString();
     }
 
-    static JsonObject Parse(string? json)
+    /// <returns>Empty if it isn't there or damaged.</returns>
+    public static JsonObject Parse(string? json)
     {
         try { return JsonNode.Parse(json ?? "") as JsonObject ?? []; }
         catch (JsonException) { return []; }
     }
-    static string? Text(JsonNode? node) => node is JsonValue v && v.TryGetValue(out string? text) ? text : null;
+    public static string? Text(JsonNode? node) => node is JsonValue v && v.TryGetValue(out string? text) ? text : null;
     static double? Number(JsonNode? node) => node is JsonValue v && v.TryGetValue(out double number) ? number : null;
-    static (double Used, double Resets)? Window(JsonNode? node) => node is JsonObject o && Number(o["used_percentage"]) is { } used && Number(o["resets_at"]) is > 0 and { } resets ? (used, resets) : null;
+    static (double Resets, double Used)? Window(JsonNode? node) => node is JsonObject o && Number(o["used_percentage"]) is { } used && Number(o["resets_at"]) is > 0 and { } resets ? (resets, used) : null;
 
     public static void Save(string status, string? account)
     {
