@@ -31,6 +31,7 @@ VIAddVersionKey "LegalCopyright" ""
 !define MUI_ICON "${__FILEDIR__}\smart-sidebar.ico"
 !define MUI_UNICON "${__FILEDIR__}\smart-sidebar.ico"
 
+!define MUI_WELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\finish-100.bmp"
 !define MUI_FINISHPAGE_TITLE "${NAME} is installed"
 !define MUI_FINISHPAGE_TEXT " "
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
@@ -41,6 +42,7 @@ VIAddVersionKey "LegalCopyright" ""
 !define MUI_FINISHPAGE_SHOWREADME_FUNCTION StartWithWindows
 
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_PAGE_CUSTOMFUNCTION_PRE FinishPicture
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW FinishShown
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -48,6 +50,18 @@ VIAddVersionKey "LegalCopyright" ""
 !insertmacro MUI_LANGUAGE "English"
 
 Var Upgrade
+
+; Windows scales pictures badly, so it gets one that fits the DPI.
+Function FinishPicture
+  System::Call 'user32::GetDpiForSystem() i .r0'
+  ${If} $0 >= 192
+    File "/oname=$PLUGINSDIR\modern-wizard.bmp" "${__FILEDIR__}\finish-200.bmp"
+  ${ElseIf} $0 >= 144
+    File "/oname=$PLUGINSDIR\modern-wizard.bmp" "${__FILEDIR__}\finish-150.bmp"
+  ${ElseIf} $0 >= 120
+    File "/oname=$PLUGINSDIR\modern-wizard.bmp" "${__FILEDIR__}\finish-125.bmp"
+  ${EndIf}
+FunctionEnd
 
 ; An upgrade leaves "Start with Windows" the way it is.
 Function FinishShown
