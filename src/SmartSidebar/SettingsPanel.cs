@@ -112,25 +112,16 @@ sealed class SettingsPanel : Panel
     }
 
     // The wheel slides the page there instead of jumping 48 px.
+    static readonly DependencyProperty OffsetProperty = DependencyProperty.RegisterAttached("Offset", typeof(double), typeof(SettingsPanel), new(0.0, (d, e) => ((ScrollViewer)d).ScrollToVerticalOffset((double)e.NewValue)));
+
     static void Glide(ScrollViewer page)
     {
         double to = 0;
-        bool gliding = false;
-        TimeSpan last = default;
-        void Step(object? sender, EventArgs e)
-        {
-            var now = ((RenderingEventArgs)e).RenderingTime;
-            double dt = last == default ? 1 / 120.0 : Math.Min((now - last).TotalSeconds, 0.05), at = page.VerticalOffset;
-            last = now;
-            double next = at + (to - at) * (1 - Math.Exp(-dt * 16));
-            if (Math.Abs(to - next) < 0.5) { (next, gliding, last) = (to, false, default); CompositionTarget.Rendering -= Step; }
-            page.ScrollToVerticalOffset(next);
-        }
         page.PreviewMouseWheel += (_, e) =>
         {
             e.Handled = true;
-            to = Math.Clamp((gliding ? to : page.VerticalOffset) - e.Delta * 0.6, 0, page.ScrollableHeight);
-            if (!gliding) { gliding = true; CompositionTarget.Rendering += Step; }
+            to = Math.Clamp((Math.Abs(page.VerticalOffset - to) < 1 ? page.VerticalOffset : to) - e.Delta * 0.6, 0, page.ScrollableHeight);
+            Ui.Animate(page, OffsetProperty, to, 0.35, Ui.Glide); // starts from where it is, so notches in a row keep it moving
         };
     }
 
@@ -143,7 +134,7 @@ sealed class SettingsPanel : Panel
         }
     }
 
-    void Change(Settings to) { bool order = to.Order != settings.Order; Changed?.Invoke(to); if (order) PlaceRows(true); } // the window calls Show
+    void Change(Settings to) { if (to == settings) return; bool order = to.Order != settings.Order; Changed?.Invoke(to); if (order) PlaceRows(true); } // the window calls Show
 
     public void Show(Settings s)
     {
@@ -258,7 +249,7 @@ sealed class SettingsPanel : Panel
             MouseLeftButtonDown += (_, e) => { e.Handled = true; CaptureMouse(); Held?.Invoke(true); Swell(); Follow(e); };
             MouseMove += (_, e) => { if (IsMouseCaptured) Follow(e); };
             MouseLeftButtonUp += (_, e) => { e.Handled = true; ReleaseMouseCapture(); };
-            LostMouseCapture += (_, _) => { Held?.Invoke(false); Swell(); InvalidateVisual(); };
+            LostMouseCapture += (_, _) => { Held?.Invoke(false); Swell(); };
         }
 
         double Grow { get => (double)GetValue(GrowProperty); set => SetValue(GrowProperty, value); }

@@ -505,6 +505,7 @@ static class Program
         Check(Win.WindowAt(screen.Left + 100, (screen.Top + screen.Bottom) / 2) == bar.Window, "the settings came back on the left side");
         double L(double x) => (screen.Right - screen.Left) / screen.Scale - 1 - x;
         Press(L(240), settings + 68 + 24 + 18, 2500); Check(Saved.Side == Side.Right, "clicked Right");
+        Move(R(150), settings + 250); Thread.Sleep(200); Win.Scroll(-3); Thread.Sleep(120); Picture("use-gliding"); Thread.Sleep(700); Picture("use-page-scrolled"); Win.Scroll(3); Thread.Sleep(700);
         Press(R(302), settings + 36); Away();
 
         // timer: scroll, start, and the pill

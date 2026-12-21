@@ -83,7 +83,7 @@ sealed class SidebarWindow : Window
         for (int i = 0; i < View.Icons.Length; i++) { int item = i; View.Icons[i].Click += () => { motion.Click(item); Wake(); }; }
         View.GearClicked += () => { motion.Settings = !motion.Settings; if (motion.Settings) View.Settings.ShowMonitors(InOrder()); Wake(); };
         View.Settings.Close += () => { motion.Settings = false; Wake(); };
-        View.Settings.Holding += on => { motion.HoldSettings = on; if (!on) motion.Fit(Tall(screen), settings.Up); Wake(); };
+        View.Settings.Holding += on => { motion.HoldSettings = on; Wake(); };
         View.Settings.Changed += Change;
         View.Music.BigClicked += () => Change(settings with { BigMusic = !settings.BigMusic });
         View.Timer.Changed += TimerChanged;

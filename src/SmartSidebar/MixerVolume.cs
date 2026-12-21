@@ -26,11 +26,11 @@ static class MixerVolume
             com.Add(devices);
             devices.GetCount(out int count);
             double? to = null;
+            var iid = typeof(IAudioSessionManager2).GUID;
             for (int d = 0; d < count; d++)
             {
                 devices.Item(d, out var device);
                 com.Add(device);
-                var iid = typeof(IAudioSessionManager2).GUID;
                 Marshal.ThrowExceptionForHR(device.Activate(ref iid, 23, 0, out object manager)); // CLSCTX_ALL
                 com.Add(manager);
                 ((IAudioSessionManager2)manager).GetSessionEnumerator(out var sessions);
