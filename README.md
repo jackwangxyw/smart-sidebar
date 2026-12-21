@@ -17,7 +17,7 @@ you're typing in.
 
 **Status: 0.1.1, beta.**
 
-[![Video, 41 seconds with sound](.github/assets/video.png)](.github/assets/smart-sidebar.mp4)
+[![Video, 42 seconds with sound](.github/assets/video.png)](.github/assets/smart-sidebar.mp4)
 
 ## Features
 
