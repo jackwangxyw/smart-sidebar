@@ -6,6 +6,9 @@ namespace SmartSidebar;
 
 public enum Side { Right, Left }
 
+/// <summary>What the mouse wheel does over the music bubble.</summary>
+public enum MusicWheel { Scrub, Volume }
+
 /// <summary>In the order the strip has them at first.</summary>
 public enum ItemId { Music, Claude, Codex, System, Shelf, Timer }
 
@@ -16,10 +19,13 @@ public enum ItemId { Music, Claude, Codex, System, Shelf, Timer }
 /// <param name="Folders">Folders the shelf shows new files from, besides Downloads and screenshots.</param>
 /// <param name="Shelf">Files kept on the shelf.</param>
 /// <param name="RingSeconds">How long the timer rings. 0 = until hovered.</param>
+/// <param name="BarWidth">The closed bar, in pixels at 100% scale.</param>
 public sealed record Settings(Side Side = Side.Right, double Up = 0.5, string? Monitor = null, bool HideForFullscreen = true,
     ItemId[]? Order = null, ItemId[]? Off = null, bool Downloads = true, bool Screenshots = true, string[]? Folders = null, string[]? Shelf = null,
-    double RingSeconds = 15, bool Sound = true, bool BigMusic = false)
+    double RingSeconds = 15, bool Sound = true, bool BigMusic = false, MusicWheel MusicWheel = MusicWheel.Scrub, double BarWidth = 6, double BarLength = 130)
 {
+    public const double ThinnestBar = 4, ThickestBar = 12, ShortestBar = 80, LongestBar = 260;
+
     /// <summary>Every item exactly once, from top to bottom.</summary>
     [JsonIgnore] public ItemId[] FullOrder => [.. (Order ?? []).Union(Enum.GetValues<ItemId>())];
 
@@ -52,7 +58,7 @@ public sealed record Settings(Side Side = Side.Right, double Up = 0.5, string? M
         if (!File.Exists(path)) return new();
         try
         {
-            if (JsonSerializer.Deserialize<Settings>(File.ReadAllText(path), Json) is { Up: >= 0 and <= 1, RingSeconds: >= 0 } settings
+            if (JsonSerializer.Deserialize<Settings>(File.ReadAllText(path), Json) is { Up: >= 0 and <= 1, RingSeconds: >= 0, BarWidth: >= ThinnestBar and <= ThickestBar, BarLength: >= ShortestBar and <= LongestBar } settings
                 && settings.Folders?.Contains(null!) != true && settings.Shelf?.Contains(null!) != true) return settings;
         }
         catch (JsonException) { }

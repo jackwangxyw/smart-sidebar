@@ -48,6 +48,8 @@ sealed class App : Application
         bar.View.Music.PlayPause += music.PlayPause;
         bar.View.Music.Skip += music.Skip;
         bar.View.Music.Seek += music.Seek;
+        bar.View.Music.Volume += music.TurnVolume;
+        music.VolumeChanged += bar.View.Music.ShowVolume;
 
         second.Tick += (_, _) => EachSecond();
         bar.Watched += on =>

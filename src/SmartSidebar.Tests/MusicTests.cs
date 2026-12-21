@@ -137,4 +137,18 @@ public sealed class MusicTests
         Assert.Null(Cover.Read(new MemoryStream([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]))); // stops after the start of a PNG
         Assert.Null(Cover.Read(new MemoryStream([0xff, 0xd8, 0xff, 0xe0, 0, 16]))); // and of a JPEG
     }
+
+    [Theory]
+    [InlineData(0.5, 1, 0.52)]
+    [InlineData(0.5, -1, 0.48)]
+    [InlineData(0.5, 3, 0.56)]
+    [InlineData(0.99, 1, 1)]
+    [InlineData(0.01, -1, 0)]
+    [InlineData(0, -5, 0)]
+    [InlineData(1, 5, 1)]
+    [InlineData(0.41999998688697815, 1, 0.44)] // the mixer gives back floats
+    [InlineData(0.5, 0.5, 0.51)] // touchpads send parts of a notch
+    [InlineData(0.5, 1.5, 0.53)]
+    public void Wheel_changes_the_volume_two_percent_a_notch(double volume, double notches, double expected)
+        => Assert.Equal(expected, MixerVolume.Step(volume, notches), 6);
 }

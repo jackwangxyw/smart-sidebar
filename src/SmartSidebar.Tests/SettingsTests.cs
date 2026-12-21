@@ -42,6 +42,13 @@ public sealed class SettingsTests : IDisposable
     [InlineData("{\"up\":-0.1}")]
     [InlineData("{\"up\":1.5}")]
     [InlineData("{\"ringSeconds\":-1}")]
+    [InlineData("{\"musicWheel\":\"loud\"}")]
+    [InlineData("{\"musicWheel\":1}")]
+    [InlineData("{\"barWidth\":3.9}")]
+    [InlineData("{\"barWidth\":12.1}")]
+    [InlineData("{\"barLength\":79}")]
+    [InlineData("{\"barLength\":261}")]
+    [InlineData("{\"barLength\":\"long\"}")]
     [InlineData("{\"order\":[\"radio\"]}")]
     [InlineData("{\"folders\":[null]}")]
     [InlineData("{\"shelf\":[\"a\",null]}")]
@@ -58,11 +65,29 @@ public sealed class SettingsTests : IDisposable
     [Fact]
     public void Every_setting_survives_a_restart()
     {
-        var s = new Settings(Side.Left, 0.3, "m", false, [ItemId.Timer, ItemId.Music], [ItemId.Codex], false, false, [@"D:\parts"], [@"C:\a b.txt", @"C:\c\u00e9.pdf"], 0, false, true);
+        var s = new Settings(Side.Left, 0.3, "m", false, [ItemId.Timer, ItemId.Music], [ItemId.Codex], false, false, [@"D:\parts"], [@"C:\a b.txt", @"C:\c\u00e9.pdf"], 0, false, true, MusicWheel.Volume, 4, 260);
         s.Save(FilePath);
         var back = Settings.Load(FilePath, out bool damaged);
         Assert.False(damaged);
         Assert.Equivalent(s, back, strict: true);
+    }
+
+    [Fact]
+    public void Music_wheel_scrubs_and_the_bar_keeps_its_size_until_changed()
+    {
+        Write("{\"side\":\"left\"}"); // a file from before these settings
+        var s = Settings.Load(FilePath, out bool damaged);
+        Assert.False(damaged);
+        Assert.Equal((MusicWheel.Scrub, 6.0, 130.0), (s.MusicWheel, s.BarWidth, s.BarLength));
+    }
+
+    [Theory, InlineData(4, 80), InlineData(12, 260), InlineData(7.5, 133.3)]
+    public void Bar_sizes_at_and_inside_the_limits_load(double width, double length)
+    {
+        Write($"{{\"barWidth\":{width},\"barLength\":{length}}}");
+        var s = Settings.Load(FilePath, out bool damaged);
+        Assert.False(damaged);
+        Assert.Equal((width, length), (s.BarWidth, s.BarLength));
     }
 
     [Fact]

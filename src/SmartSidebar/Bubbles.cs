@@ -68,6 +68,10 @@ sealed class MusicPanel : Panel
     public event Action? PlayPause, BigClicked;
     public event Action<int>? Skip;
     public event Action<double>? Seek;
+    /// <summary>Wheel notches, when the wheel is for the volume.</summary>
+    public event Action<double>? Volume;
+    public MusicWheel WheelDoes;
+    double? volume; // shown in place of the position while the wheel changes it
 
     public MusicPanel(Player player)
     {
@@ -160,10 +164,11 @@ sealed class MusicPanel : Panel
     void ShowPosition()
     {
         double at = player.Position, length = player.Track?.Length ?? 0, part = length > 0 ? at / length : 0;
-        line.Part = scrub.Part = part;
+        bool overlay = Scrubbing && size < 0.5, loud = Scrubbing && volume != null;
+        line.Part = part;
+        scrub.Part = loud ? volume!.Value : part;
         now.Text = Ui.Clock(at);
-        bool overlay = Scrubbing && size < 0.5;
-        by.Text = overlay ? $"{Ui.Clock(at)} / {Ui.Clock(length)}" : player.Track?.Artist ?? "";
+        by.Text = loud ? $"Volume {Math.Round(volume!.Value * 100)}%" : overlay ? $"{Ui.Clock(at)} / {Ui.Clock(length)}" : player.Track?.Artist ?? "";
         if (controls.IsHitTestVisible == overlay)
         {
             controls.IsHitTestVisible = !overlay;
@@ -185,9 +190,13 @@ sealed class MusicPanel : Panel
     {
         if (player.Track is not { Length: > 0 }) return;
         scrubUntil = Now + 0.9;
-        JumpTo(player.Position + notches * Scrub);
+        if (WheelDoes == MusicWheel.Volume) Volume?.Invoke(notches);
+        else { volume = null; JumpTo(player.Position + notches * Scrub); }
         Turned();
     }
+
+    /// <summary>Apple Music's volume after a turn of the wheel, 0 to 1.</summary>
+    public void ShowVolume(double to) { volume = to; ShowPosition(); }
 }
 
 /// <param name="Now">Percent of the 5-hour limit, null when it isn't known.</param>

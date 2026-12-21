@@ -24,7 +24,7 @@ public readonly record struct Pill(double U, double Thick, double Top, double Le
 public sealed class Motion
 {
     // The test bench's defaults
-    const double Stiffness = 340, Bounce = 0.3, BarWidth = 6, BarLength = 130, OpenDelay = 0.040, CloseDelay = 0.220;
+    const double Stiffness = 340, Bounce = 0.3, OpenDelay = 0.040, CloseDelay = 0.220;
     const double PillLength = 44, PillWidth = 10, HopSpeed = 310, Hump = 58, HumpRound = 64, QuietAfter = 15;
     const int ClaudeItem = (int)ItemId.Claude, ShelfItem = (int)ItemId.Shelf, TimerItem = (int)ItemId.Timer;
     const double Pitch = 86, Pad = 20, Margin = 40, GearRoom = 82, Tick = 1.0 / 240;
@@ -62,6 +62,8 @@ public sealed class Motion
     public int? Hover { get; private set; }
     public int? Pinned { get; private set; }
     public bool Pocket { get; private set; }
+    /// <summary>The closed bar.</summary>
+    public double BarWidth = 6, BarLength = 130;
     public bool TimerRunning;
     /// <summary>How much of the timer is left, 1 to 0.</summary>
     public double TimerLeft = 1;

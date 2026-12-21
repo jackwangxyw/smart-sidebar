@@ -16,7 +16,8 @@ sealed class SettingsPanel : Panel
     readonly Choice<Side> side = new([("Left", Side.Left), ("Right", Side.Right)]);
     readonly Choice<double> up = new([("1/4 up", 0.25), ("Halfway", 0.5), ("3/4 up", 0.75)]);
     readonly Choice<double> ring = new([("5 s", 5), ("15 s", 15), ("1 min", 60), ("Hover", 0)]);
-    readonly Slide height = new(0.08, 0.92);
+    readonly Choice<MusicWheel> wheel = new([("Scrub", MusicWheel.Scrub), ("Volume", MusicWheel.Volume)]);
+    readonly Slide height = new("Height", 0.08, 0.92), width = new("Bar width", Settings.ThinnestBar, Settings.ThickestBar), length = new("Bar length", Settings.ShortestBar, Settings.LongestBar);
     readonly Border monitors = new();
     Choice<string>? monitor;
     readonly Switch fullscreen = new("Hide for fullscreen apps"), startup = new("Start with Windows"), downloads = new("Recent downloads"), screenshots = new("Recent screenshots"), sound = new("Sound"), claudeCode = new("Connect to Claude Code");
@@ -51,10 +52,12 @@ sealed class SettingsPanel : Panel
             pages.Add((tab, page));
         }
 
-        Page("Bar", Field("Side", side), Field("Height", up, height), Field("Monitor", monitors), fullscreen, startup);
+        Page("Bar", Field("Side", side), Field("Height", up, height), Field("Width when closed", width), Field("Length when closed", length), Field("Monitor", monitors), fullscreen, startup);
         var add = new Tap(Ui.Text(13, 16, Ui.Regular, Ui.Dim, "Add a folder"), pressed: 0.97) { Height = RowHeight, HorizontalAlignment = HorizontalAlignment.Left };
         add.Click += () => AddFolder?.Invoke();
-        Page("Items", rows, Label("Shelf shows when it's empty", 12), downloads, screenshots, folders, add);
+        var music = Field("Mouse wheel over music", wheel);
+        music.Margin = new(0, 12, 0, 0);
+        Page("Items", rows, music, Label("Shelf shows when it's empty", 12), downloads, screenshots, folders, add);
         Page("Timer", Field("When time's up, ring for", ring), sound);
         Page("Claude", claudeCode);
         Turn(0);
@@ -71,6 +74,9 @@ sealed class SettingsPanel : Panel
         side.Picked += v => Change(settings with { Side = v });
         up.Picked += v => Change(settings with { Up = v });
         height.Moved += v => Change(settings with { Up = Math.Round(v, 3) });
+        width.Moved += v => Change(settings with { BarWidth = Math.Round(v * 2) / 2 });
+        length.Moved += v => Change(settings with { BarLength = Math.Round(v) });
+        wheel.Picked += v => Change(settings with { MusicWheel = v });
         ring.Picked += v => Change(settings with { RingSeconds = v });
         fullscreen.Flipped += v => Change(settings with { HideForFullscreen = v });
         startup.Flipped += v => StartupChanged?.Invoke(v);
@@ -117,7 +123,7 @@ sealed class SettingsPanel : Panel
     public void Show(Settings s)
     {
         settings = s;
-        side.Value = s.Side; up.Value = s.Up; height.Value = s.Up; ring.Value = s.RingSeconds;
+        side.Value = s.Side; up.Value = s.Up; height.Value = s.Up; width.Value = s.BarWidth; length.Value = s.BarLength; wheel.Value = s.MusicWheel; ring.Value = s.RingSeconds;
         fullscreen.On = s.HideForFullscreen; downloads.On = s.Downloads; screenshots.On = s.Screenshots; sound.On = s.Sound;
         if (monitor != null) monitor.Value = s.Monitor ?? "";
         foreach (var (id, row) in items) row.On = s.IsOn(id);
@@ -215,11 +221,11 @@ sealed class SettingsPanel : Panel
         double value;
         public event Action<double>? Moved;
 
-        public Slide(double low, double high)
+        public Slide(string name, double low, double high)
         {
             (this.low, this.high) = (low, high);
             (Width, Height, Margin, Cursor) = (Inner, 20, new(0, 10, 0, 0), Cursors.Hand);
-            this.Named("Height");
+            this.Named(name);
             MouseLeftButtonDown += (_, e) => { e.Handled = true; CaptureMouse(); Follow(e); };
             MouseMove += (_, e) => { if (IsMouseCaptured) Follow(e); };
             MouseLeftButtonUp += (_, e) => { e.Handled = true; ReleaseMouseCapture(); };

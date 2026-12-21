@@ -19,10 +19,14 @@ sealed class AppleMusic
     GlobalSystemMediaTransportControlsSession? session;
     int reading;
     double? seekTo;
-    bool seeking;
+    bool seeking, turning;
+    double turns;
+    const string Plays = "AMPLibraryAgent"; // the sound comes from this background process, not from AppleMusic.exe
 
     /// <summary>The track, or whether it's playing, changed.</summary>
     public event Action? Changed;
+    /// <summary>Its volume in the Windows mixer, 0 to 1, after <see cref="TurnVolume"/>.</summary>
+    public event Action<double>? VolumeChanged;
 
     public AppleMusic(Player player) => this.player = player;
 
@@ -141,6 +145,32 @@ sealed class AppleMusic
         seeking = true;
         while (seekTo is { } to) { seekTo = null; await Task.Run(() => MoveSlider(to)); }
         seeking = false;
+    }
+
+    /// <summary>Its own volume in the Windows mixer, so only the music gets quieter. Wheel notches add up while one change is under way.</summary>
+    public async void TurnVolume(double notches)
+    {
+        turns += notches;
+        if (turning) return;
+        turning = true;
+        while (turns != 0)
+        {
+            double n = turns;
+            turns = 0;
+            if (await Task.Run(() => Turn(n)) is { } to) VolumeChanged?.Invoke(to);
+        }
+        turning = false;
+    }
+
+    static double? Turn(double notches)
+    {
+        try
+        {
+            if (MixerVolume.Get(Plays) is not { } volume) return null; // not playing anything yet
+            double to = MixerVolume.Step(volume, notches);
+            return MixerVolume.Set(Plays, to) ? to : null;
+        }
+        catch (COMException) { return null; } // the output device went away in between
     }
 
     static void MoveSlider(double to)

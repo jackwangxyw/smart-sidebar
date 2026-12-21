@@ -26,7 +26,7 @@ sealed class SidebarWindow : Window
     nint handle, front;
     TimeSpan lastRender;
     long lastFrame;
-    bool drawing, fullscreen, moving, dragOver, dragAnywhere, watched;
+    bool drawing, fullscreen, moving, dragOver, dragAnywhere, watched, used;
 
     public readonly SidebarView View;
     public event Action<Settings>? SettingsChanged;
@@ -49,6 +49,7 @@ sealed class SidebarWindow : Window
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true;
+        RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly; // Windows copies a see-through window through normal memory anyway: the graphics card makes it no faster, and its driver takes 90 MB
         Background = Brushes.Transparent;
         ShowInTaskbar = false;
         ShowActivated = false;
@@ -174,6 +175,8 @@ sealed class SidebarWindow : Window
         View.Settings.Show(settings);
         motion.Order = [.. settings.FullOrder.Select(i => (int)i)];
         motion.RingSeconds = settings.RingSeconds;
+        (motion.BarWidth, motion.BarLength) = (settings.BarWidth, settings.BarLength);
+        View.Music.WheelDoes = settings.MusicWheel;
         if (View.Music.Big != settings.BigMusic) View.Music.Big = motion.BigMusic = settings.BigMusic;
         var on = Screens.Pick(Native.AllScreens(), settings.Monitor) ?? screen;
         if (side != settings.Side || on != screen) moving = true; // slides out, then comes back in over there
@@ -366,6 +369,7 @@ sealed class SidebarWindow : Window
         if (moving && motion.OffScreen) Arrive(Screens.Pick(Native.AllScreens(), settings.Monitor) ?? screen);
         bool fading = View.Draw(motion, side, seconds);
 
+        used |= motion.Open;
         bool watch = motion.Open || motion.Active is Load or Claude or Codex or Music;
         if (watch != watched) { watched = watch; Watched?.Invoke(watch); }
 
@@ -373,6 +377,11 @@ sealed class SidebarWindow : Window
         if (fading || !motion.Settled || motion.Open && !IsMouseOver) return;
         CompositionTarget.Rendering -= OnFrame;
         drawing = false;
+        if (used && !motion.Open)
+        {
+            used = false;
+            GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true); // it won't need that memory until it's opened again, .NET would keep it
+        }
         frameTimes?.Add(0); // marks a deliberate stop, so the gap after it is not a dropped frame
         if (motion.Hidden) Visibility = Visibility.Hidden; // not even an empty window over a fullscreen app
         if (motion.NextFrame is { } wait) { nextFrame.Interval = wait; nextFrame.Start(); }

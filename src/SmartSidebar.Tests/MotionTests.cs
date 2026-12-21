@@ -178,6 +178,35 @@ public class MotionTests
         Assert.True(m.Open);
     }
 
+    [Theory, InlineData(4, 80), InlineData(12, 260), InlineData(6, 130)]
+    public void Closed_bar_and_where_it_can_be_hovered_follow_its_size(double width, double length)
+    {
+        var m = Start();
+        m.BarWidth = width; m.BarLength = length;
+        m.Fit(1440, 0.5);
+        Run(m, 3, null);
+        Assert.True(m.Settled);
+        Assert.Equal((width, 720 - length / 2, 720 + length / 2), (m.StripW.X, m.Top.X, m.Bottom.X), Near);
+        Assert.Equal((720 - length / 2, 720 + length / 2), m.Bar);
+
+        Run(m, 1, new(width + 10, 720)); // a little past the bar's edge
+        Assert.False(m.Open);
+        Run(m, 1, new(1, 720 - length / 2 + 2)); // just inside its end
+        Assert.True(m.Open);
+    }
+
+    [Fact]
+    public void Resizing_the_bar_while_closed_springs_to_the_new_size()
+    {
+        var m = Start();
+        Run(m, 3, null);
+        m.BarWidth = 10; m.BarLength = 200;
+        m.Fit(1440, 0.5);
+        Assert.False(m.Settled);
+        Run(m, 3, null);
+        Assert.Equal((10.0, 620.0, 820.0), (m.StripW.X, m.Top.X, m.Bottom.X), Near);
+    }
+
     [Fact]
     public void Can_start_off_screen_and_slide_in()
     {

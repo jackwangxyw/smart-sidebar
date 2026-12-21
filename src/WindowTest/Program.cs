@@ -29,7 +29,7 @@ static class Program
         var screens = Native.AllScreens();
         screen = args.Length > 3 ? screens.Single(s => s.Left == int.Parse(args[3])) : Screens.Pick(screens, null)!;
         model = NewModel();
-        Action test = args[2] switch { "smooth" => Smooth, "idle" => Idle, "clicks" => Clicks, "focus" => Focus, "desktops" => Desktops, "look" => Look, "front" => Front, "use" => Use, "explorer" => Explorer, "real" => Real, "finish" => Finish, "soak" => Soak, "ticking" => Ticking, "shelf" => ShelfSizes, "dies" => MusicDies, _ => throw new ArgumentException(args[2]) };
+        Action test = args[2] switch { "smooth" => Smooth, "idle" => Idle, "clicks" => Clicks, "focus" => Focus, "desktops" => Desktops, "look" => Look, "front" => Front, "use" => Use, "explorer" => Explorer, "real" => Real, "finish" => Finish, "soak" => Soak, "ticking" => Ticking, "shelf" => ShelfSizes, "dies" => MusicDies, "volume" => Volume, _ => throw new ArgumentException(args[2]) };
 
         Win.SetThreadExecutionState(0x80000000 | 1 | 2); // keep the screen on while this runs
         Win.timeBeginPeriod(1);
@@ -679,6 +679,31 @@ static class Program
         Thread.Sleep(1500); Picture("dies-dead");
         Check(dead && !bar.Process.HasExited, "Apple Music was killed in the middle of seeking, the sidebar is still there");
         Away();
+    }
+
+    // The wheel set to volume changes Apple Music's own volume in the mixer. Needs it playing.
+    static void Volume()
+    {
+        const string plays = "AMPLibraryAgent";
+        double was = MixerVolume.Get(plays) ?? throw new InvalidOperationException("Apple Music isn't playing");
+        try
+        {
+            MixerVolume.Set(plays, 0.5);
+            ItemId[] others = [.. Enum.GetValues<ItemId>().Where(i => i != ItemId.Music)];
+            using var bar = new Sidebar(new Settings(Off: others, MusicWheel: MusicWheel.Volume));
+            Thread.Sleep(1500);
+            double at = 0;
+            Move(1, MidV); Thread.Sleep(150); Move(34, MidV); Thread.Sleep(900);
+            Win.Scroll(-4); Thread.Sleep(600); Picture("volume-down"); at = MixerVolume.Get(plays)!.Value;
+            Check(Math.Abs(at - 0.42) < 0.005, $"4 notches down: 0.5 -> {at:0.000}");
+            Win.Scroll(2); Thread.Sleep(600); at = MixerVolume.Get(plays)!.Value;
+            Check(Math.Abs(at - 0.46) < 0.005, $"2 notches up: {at:0.000}");
+            for (int i = 0; i < 40; i++) { Win.Scroll(1); Thread.Sleep(5); }
+            Thread.Sleep(800); Picture("volume-full"); at = MixerVolume.Get(plays)!.Value;
+            Check(at == 1, $"fast scrolling adds up and stops at full: {at:0.000}");
+            Away();
+        }
+        finally { MixerVolume.Set(plays, was); }
     }
 
     static void Hook(string name, string folder, int process)
