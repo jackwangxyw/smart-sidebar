@@ -246,7 +246,7 @@ sealed class SettingsPanel : Panel
             this.Named(name);
             MouseEnter += (_, _) => Swell();
             MouseLeave += (_, _) => Swell();
-            MouseLeftButtonDown += (_, e) => { e.Handled = true; CaptureMouse(); Held?.Invoke(true); Swell(); Follow(e); };
+            MouseLeftButtonDown += (_, e) => { e.Handled = true; if (!CaptureMouse()) return; Held?.Invoke(true); Swell(); Follow(e); }; // only a capture is sure to end in LostMouseCapture
             MouseMove += (_, e) => { if (IsMouseCaptured) Follow(e); };
             MouseLeftButtonUp += (_, e) => { e.Handled = true; ReleaseMouseCapture(); };
             LostMouseCapture += (_, _) => { Held?.Invoke(false); Swell(); };

@@ -151,4 +151,13 @@ public sealed class MusicTests
     [InlineData(0.5, 1.5, 0.53)]
     public void Wheel_changes_the_volume_two_percent_a_notch(double volume, double notches, double expected)
         => Assert.Equal(expected, MixerVolume.Step(volume, notches), 6);
+
+    [Fact]
+    public void The_volume_shown_is_the_playing_sessions()
+    {
+        Assert.Null(MixerVolume.Shown([]));
+        Assert.Equal(0.3, MixerVolume.Shown([(false, 0.3)])); // paused: no session is playing
+        Assert.Equal(0.22, MixerVolume.Shown([(false, 1.0), (true, 0.22)])); // an old session on speakers, playing on headphones
+        Assert.Equal(0.5, MixerVolume.Shown([(true, 0.5), (true, 0.9)]));
+    }
 }

@@ -171,7 +171,7 @@ sealed class AppleMusic
         {
             return MixerVolume.Turn(Plays, volume => MixerVolume.Step(volume, notches)); // null: not playing anything yet
         }
-        catch (Exception e) when (e is COMException or UnauthorizedAccessException) { return null; } // an output went away in between, or the audio service is restarting
+        catch (Exception e) when (MixerVolume.Expected(e)) { return null; } // no outputs at all right now, or the audio service is restarting
     }
 
     static void MoveSlider(double to)

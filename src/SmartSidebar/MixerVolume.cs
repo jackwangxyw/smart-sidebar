@@ -9,14 +9,21 @@ static class MixerVolume
     /// <summary>2% a wheel notch.</summary>
     public static double Step(double volume, double notches) => Math.Clamp(volume + notches * 0.02, 0, 1);
 
-    /// <summary>The volume of the process's first session, null when it has none.</summary>
+    /// <summary>The volume of the process's playing session, null when it has none.</summary>
     public static double? Get(string process) => Turn(process, null);
 
     /// <summary>Sets every session of the process. False when it has none.</summary>
     public static bool Set(string process, double volume) => Turn(process, _ => volume) != null;
 
-    /// <summary>Every session of the process gets <paramref name="change"/> of the first one's volume.</summary>
-    /// <returns>The new volume, null when the process has no session.</returns>
+    /// <summary>The one to show of the sessions' volumes: the playing one's, else the first.</summary>
+    public static double? Shown(IReadOnlyList<(bool Playing, double Volume)> sessions) =>
+        sessions.Count == 0 ? null : sessions.FirstOrDefault(s => s.Playing, sessions[0]).Volume;
+
+    /// <summary>The audio calls fail like this when an output goes away or misbehaves, or the audio service restarts.</summary>
+    public static bool Expected(Exception e) => e is COMException or InvalidCastException or ArgumentException or UnauthorizedAccessException;
+
+    /// <summary>Every session of the process gets <paramref name="change"/> of its own volume. An output that fails is left out.</summary>
+    /// <returns>The new volume to show, null when the process has no session.</returns>
     public static double? Turn(string process, Func<double, double>? change)
     {
         var com = new List<object> { new MMDeviceEnumerator() };
@@ -25,29 +32,37 @@ static class MixerVolume
             ((IMMDeviceEnumerator)com[0]).EnumAudioEndpoints(0, 1, out var devices); // outputs that are active, it may play on any of them
             com.Add(devices);
             devices.GetCount(out int count);
-            double? to = null;
+            var found = new List<(bool, double)>();
             var iid = typeof(IAudioSessionManager2).GUID;
             for (int d = 0; d < count; d++)
             {
-                devices.Item(d, out var device);
-                com.Add(device);
-                Marshal.ThrowExceptionForHR(device.Activate(ref iid, 23, 0, out object manager)); // CLSCTX_ALL
-                com.Add(manager);
-                ((IAudioSessionManager2)manager).GetSessionEnumerator(out var sessions);
-                com.Add(sessions);
-                sessions.GetCount(out int many);
-                for (int i = 0; i < many; i++)
+                try
                 {
-                    sessions.GetSession(i, out var session);
-                    com.Add(session);
-                    ((IAudioSessionControl2)session).GetProcessId(out uint pid);
-                    if (pid == 0 || !process.Equals(Path.GetFileNameWithoutExtension(Native.PathOf((int)pid)), StringComparison.OrdinalIgnoreCase)) continue;
-                    var volume = (ISimpleAudioVolume)session;
-                    if (to == null) { volume.GetMasterVolume(out float now); to = change?.Invoke(now) ?? now; }
-                    if (change != null) { var none = Guid.Empty; volume.SetMasterVolume((float)to, ref none); }
+                    devices.Item(d, out var device);
+                    com.Add(device);
+                    Marshal.ThrowExceptionForHR(device.Activate(ref iid, 23, 0, out object manager)); // CLSCTX_ALL
+                    com.Add(manager);
+                    ((IAudioSessionManager2)manager).GetSessionEnumerator(out var sessions);
+                    com.Add(sessions);
+                    sessions.GetCount(out int many);
+                    for (int i = 0; i < many; i++)
+                    {
+                        sessions.GetSession(i, out var session);
+                        com.Add(session);
+                        var control = (IAudioSessionControl2)session;
+                        control.GetProcessId(out uint pid);
+                        if (pid == 0 || !process.Equals(Path.GetFileNameWithoutExtension(Native.PathOf((int)pid)), StringComparison.OrdinalIgnoreCase)) continue;
+                        var volume = (ISimpleAudioVolume)session;
+                        volume.GetMasterVolume(out float now);
+                        double to = change?.Invoke(now) ?? now;
+                        if (change != null) { var none = Guid.Empty; volume.SetMasterVolume((float)to, ref none); }
+                        control.GetState(out int state);
+                        found.Add((state == 1, to)); // AudioSessionStateActive
+                    }
                 }
+                catch (Exception e) when (Expected(e)) { } // the others still change
             }
-            return to;
+            return Shown(found);
         }
         finally { foreach (var o in com) Marshal.ReleaseComObject(o); }
     }
