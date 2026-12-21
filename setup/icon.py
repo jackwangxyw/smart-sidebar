@@ -1,43 +1,43 @@
-# Draws smart-sidebar.ico: the bar with one bubble out, on white. python setup/icon.py
+# Draws smart-sidebar.ico: a dark tile with a screen showing the banner's wallpaper, the bar on its right edge
+# with a green pill. python setup/icon.py
 from pathlib import Path
 from PIL import Image, ImageDraw
 
-S = 1024
-def art(thick):
-    """thick = strip width out of 64, wider at small sizes so it stays readable."""
-    k = S / 64
-    black = Image.new("L", (S, S), 0)
-    d = ImageDraw.Draw(black)
-    x = 64 - thick                      # the strip's left side
-    top, bottom, r = 7, 57, 7          # strip
-    b0, b1, left = 23, 41, 14           # bubble
-    d.rectangle([x * k, top * k, S, bottom * k], fill=255)
-    d.rounded_rectangle([left * k, b0 * k, (x + 12) * k, b1 * k], radius=8 * k, fill=255)
-    def fillet(cx, cy, quarter):        # black square with a round bite, where black meets an edge
-        x0, y0 = (cx if quarter[0] > 0 else cx - r), (cy if quarter[1] > 0 else cy - r)
-        tile = Image.new("L", (S, S), 0); t = ImageDraw.Draw(tile)
-        t.rectangle([x0 * k, y0 * k, (x0 + r) * k, (y0 + r) * k], fill=255)
-        mx, my = cx + quarter[0] * r, cy + quarter[1] * r
-        t.ellipse([(mx - r) * k, (my - r) * k, (mx + r) * k, (my + r) * k], fill=0)
-        black.paste(255, mask=tile)
-    fillet(x, b0, (-1, -1)); fillet(x, b1, (-1, 1))
-    fillet(64, top, (-1, -1)); fillet(64, bottom, (-1, 1))
-    # round the strip's own outer corners
-    for y, way in ((top, 1), (bottom, -1)):
-        bite = Image.new("L", (S, S), 0); t = ImageDraw.Draw(bite)
-        y0 = y if way > 0 else y - r
-        t.rectangle([x * k - 1, y0 * k - 1, (x + r) * k, (y0 + r) * k + 1], fill=255)
-        my = y + way * r
-        t.ellipse([x * k, (my - r) * k, (x + 2 * r) * k, (my + r) * k], fill=0)
-        black.paste(0, mask=bite)
+here = Path(__file__).parent
+S, U = 1024, 1024 / 512                 # drawn at 1024, laid out in 512ths
+
+def bezier(p0, p1, p2, p3, n=40):
+    return [tuple((1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t * t * c + t ** 3 * d for a, b, c, d in zip(p0, p1, p2, p3))
+            for t in (i / n for i in range(n + 1))]
+
+def art(small):
+    """small: a bigger screen and a thicker bar, no pill, so it still reads at 16 to 32 px."""
+    x, w = (40, 432) if small else (60, 392)
+    top, bottom, thick, r = (164, 348, 92, 46) if small else (180, 332, 58, 40)
     tile = Image.new("L", (S, S), 0)
-    ImageDraw.Draw(tile).rounded_rectangle([0, 0, S - 1, S - 1], radius=14 * k, fill=255)
-    picture = Image.new("RGBA", (S, S), (255, 255, 255, 255))
-    picture.paste((0, 0, 0, 255), mask=black)
+    ImageDraw.Draw(tile).rounded_rectangle([0, 0, S - 1, S - 1], radius=108 * U, fill=255)
+    shade = Image.linear_gradient("L").resize((S, S))   # top to bottom
+    dark = Image.merge("RGB", [shade.point(lambda v, a=a, b=b: round(a + (b - a) * v / 255)) for a, b in ((0x2c, 0x0b), (0x2f, 0x0c), (0x37, 0x0f))])
+    picture = dark.convert("RGBA")
+    screen = Image.new("L", (S, S), 0)
+    ImageDraw.Draw(screen).rounded_rectangle([x * U, x * U, (x + w) * U, (x + w) * U], radius=60 * U, fill=255)
+    wall = Image.open(here / "icon-wallpaper.jpg").convert("RGBA").resize((round(w * U),) * 2, Image.LANCZOS)
+    layer = Image.new("RGBA", (S, S)); layer.paste(wall, (round(x * U), round(x * U)))
+    picture.paste(layer, mask=screen)
+    e = x + w                                                # the bar sits on the screen's right edge
+    outline = bezier((e, top - r), (e, top - r * .42), (e - thick, top - r * .55), (e - thick, top)) + \
+              bezier((e - thick, bottom), (e - thick, bottom + r * .55), (e, bottom + r * .42), (e, bottom + r))
+    bar = Image.new("L", (S, S), 0)
+    ImageDraw.Draw(bar).polygon([(px * U, py * U) for px, py in outline], fill=255)
+    bar = Image.composite(bar, Image.new("L", (S, S), 0), screen)
+    picture.paste((0, 0, 0, 255), mask=bar)
+    if not small:
+        ImageDraw.Draw(picture).rounded_rectangle([(e - 28 - 8) * U, 212 * U, (e - 28 + 8) * U, 300 * U], radius=8 * U, fill=(0x3f, 0xe0, 0x8a, 255))
     picture.putalpha(tile)
     return picture
 
-sizes = [256, 64, 48, 40, 32, 24, 20, 16]
-images = [art(18 if s > 32 else 20).resize((s, s), Image.LANCZOS) for s in sizes]
-out = Path(__file__).parent / "smart-sidebar.ico"
-images[0].save(out, sizes=[(s, s) for s in sizes], append_images=images[1:])
+if __name__ == "__main__":
+    sizes = [256, 64, 48, 40, 32, 24, 20, 16]
+    big, small = art(False), art(True)
+    images = [(big if s >= 40 else small).resize((s, s), Image.LANCZOS) for s in sizes]
+    images[0].save(here / "smart-sidebar.ico", sizes=[(s, s) for s in sizes], append_images=images[1:])
