@@ -29,7 +29,7 @@ sealed class SettingsPanel : Panel
     ItemId? dragged;
 
     public event Action<Settings>? Changed;
-    public event Action<bool>? StartupChanged, ClaudeCodeChanged;
+    public event Action<bool>? StartupChanged, ClaudeCodeChanged, Holding;
     public event Action? Close, Quit, AddFolder;
 
     public SettingsPanel()
@@ -43,6 +43,7 @@ sealed class SettingsPanel : Panel
             var stack = new StackPanel { Width = Inner };
             foreach (var part in parts) stack.Children.Add(part);
             var page = new ScrollViewer { Content = stack, Width = Inner, Height = 324, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false };
+            Glide(page);
             Add(page, 24, 68);
             var tab = Ui.Text(16, 20, Ui.Medium, Ui.Faint, name);
             int index = pages.Count;
@@ -73,6 +74,7 @@ sealed class SettingsPanel : Panel
 
         side.Picked += v => Change(settings with { Side = v });
         up.Picked += v => Change(settings with { Up = v });
+        foreach (var s in new[] { height, width, length }) s.Held += on => Holding?.Invoke(on);
         height.Moved += v => Change(settings with { Up = Math.Round(v, 3) });
         width.Moved += v => Change(settings with { BarWidth = Math.Round(v * 2) / 2 });
         length.Moved += v => Change(settings with { BarLength = Math.Round(v) });
@@ -107,6 +109,29 @@ sealed class SettingsPanel : Panel
         var f = new StackPanel { Margin = new(0, 0, 0, 15), Children = { Label(label) } };
         foreach (var c in controls) f.Children.Add(c);
         return f;
+    }
+
+    // The wheel slides the page there instead of jumping 48 px.
+    static void Glide(ScrollViewer page)
+    {
+        double to = 0;
+        bool gliding = false;
+        TimeSpan last = default;
+        void Step(object? sender, EventArgs e)
+        {
+            var now = ((RenderingEventArgs)e).RenderingTime;
+            double dt = last == default ? 1 / 120.0 : Math.Min((now - last).TotalSeconds, 0.05), at = page.VerticalOffset;
+            last = now;
+            double next = at + (to - at) * (1 - Math.Exp(-dt * 16));
+            if (Math.Abs(to - next) < 0.5) { (next, gliding, last) = (to, false, default); CompositionTarget.Rendering -= Step; }
+            page.ScrollToVerticalOffset(next);
+        }
+        page.PreviewMouseWheel += (_, e) =>
+        {
+            e.Handled = true;
+            to = Math.Clamp((gliding ? to : page.VerticalOffset) - e.Delta * 0.6, 0, page.ScrollableHeight);
+            if (!gliding) { gliding = true; CompositionTarget.Rendering += Step; }
+        };
     }
 
     void Turn(int page)
@@ -213,34 +238,48 @@ sealed class SettingsPanel : Panel
         }
     }
 
-    /// <summary>A slider.</summary>
+    /// <summary>A slider. While it's dragged the thumb stays under the mouse, whatever the setting rounds to.</summary>
     sealed class Slide : FrameworkElement
     {
-        const double Thumb = 8;
+        const double Thumb = 8, Tall = 30;
+        static readonly DependencyProperty GrowProperty = DependencyProperty.Register(nameof(Grow), typeof(double), typeof(Slide), new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
         readonly double low, high;
-        double value;
+        double value, held;
         public event Action<double>? Moved;
+        public event Action<bool>? Held;
 
         public Slide(string name, double low, double high)
         {
             (this.low, this.high) = (low, high);
-            (Width, Height, Margin, Cursor) = (Inner, 20, new(0, 10, 0, 0), Cursors.Hand);
+            (Width, Height, Margin, Cursor) = (Inner, Tall, new(0, 5, 0, 0), Cursors.Hand);
             this.Named(name);
-            MouseLeftButtonDown += (_, e) => { e.Handled = true; CaptureMouse(); Follow(e); };
+            MouseEnter += (_, _) => Swell();
+            MouseLeave += (_, _) => Swell();
+            MouseLeftButtonDown += (_, e) => { e.Handled = true; CaptureMouse(); Held?.Invoke(true); Swell(); Follow(e); };
             MouseMove += (_, e) => { if (IsMouseCaptured) Follow(e); };
             MouseLeftButtonUp += (_, e) => { e.Handled = true; ReleaseMouseCapture(); };
+            LostMouseCapture += (_, _) => { Held?.Invoke(false); Swell(); InvalidateVisual(); };
         }
 
-        void Follow(MouseEventArgs e) => Moved?.Invoke(low + (high - low) * Math.Clamp((e.GetPosition(this).X - Thumb) / (Inner - 2 * Thumb), 0, 1));
+        double Grow { get => (double)GetValue(GrowProperty); set => SetValue(GrowProperty, value); }
+        void Swell() => Ui.Animate(this, GrowProperty, IsMouseCaptured ? 1 : IsMouseOver ? 0.5 : 0, 0.25, Ui.Pop);
+
+        void Follow(MouseEventArgs e)
+        {
+            held = low + (high - low) * Math.Clamp((e.GetPosition(this).X - Thumb) / (Inner - 2 * Thumb), 0, 1);
+            InvalidateVisual();
+            Moved?.Invoke(held);
+        }
+
         public double Value { set { this.value = value; InvalidateVisual(); } }
 
         protected override void OnRender(DrawingContext dc)
         {
             dc.DrawRectangle(Brushes.Transparent, null, new(RenderSize));
-            double x = Thumb + (Inner - 2 * Thumb) * Math.Clamp((value - low) / (high - low), 0, 1);
-            dc.DrawRoundedRectangle(Ui.Track, null, new(0, 7.5, Inner, 5), 2.5, 2.5);
-            dc.DrawRoundedRectangle(Ui.Ink, null, new(0, 7.5, x, 5), 2.5, 2.5);
-            dc.DrawEllipse(Ui.Ink, null, new(x, 10), Thumb, Thumb);
+            double shown = IsMouseCaptured ? held : value, x = Thumb + (Inner - 2 * Thumb) * Math.Clamp((shown - low) / (high - low), 0, 1), track = 5 + Grow, r = Thumb + 2.5 * Grow;
+            dc.DrawRoundedRectangle(Ui.Track, null, new(0, (Tall - track) / 2, Inner, track), track / 2, track / 2);
+            dc.DrawRoundedRectangle(Ui.Ink, null, new(0, (Tall - track) / 2, x, track), track / 2, track / 2);
+            dc.DrawEllipse(Ui.Ink, null, new(x, Tall / 2), r, r);
         }
     }
 

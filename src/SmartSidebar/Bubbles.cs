@@ -190,14 +190,15 @@ sealed class MusicPanel : Panel
     public void Wheel(double notches)
     {
         if (WheelDoes == MusicWheel.Scrub && player.Track is not { Length: > 0 }) return; // the volume works on radio too
+        if (!Scrubbing) volume = null; // it may have been changed elsewhere since: wait for a fresh reading
         scrubUntil = Now + 0.9;
         if (WheelDoes == MusicWheel.Volume) Volume?.Invoke(notches);
         else JumpTo(player.Position + notches * Scrub);
         Turned();
     }
 
-    /// <summary>Apple Music's volume after a turn of the wheel, 0 to 1.</summary>
-    public void ShowVolume(double to) { volume = to; ShowPosition(); }
+    /// <summary>Apple Music's volume after a turn of the wheel, 0 to 1. Null when it couldn't be changed.</summary>
+    public void ShowVolume(double? to) { volume = to; ShowPosition(); }
 }
 
 /// <param name="Now">Percent of the 5-hour limit, null when it isn't known.</param>

@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace SmartSidebar;
 
-/// <summary>An app's own volume in the Windows mixer, on the default output.</summary>
+/// <summary>An app's own volume in the Windows mixer, on every output it plays on.</summary>
 static class MixerVolume
 {
     /// <summary>2% a wheel notch.</summary>
@@ -22,24 +22,30 @@ static class MixerVolume
         var com = new List<object> { new MMDeviceEnumerator() };
         try
         {
-            if (((IMMDeviceEnumerator)com[0]).GetDefaultAudioEndpoint(0, 1, out var device) != 0) return null; // render, multimedia: no output at all
-            com.Add(device);
-            var iid = typeof(IAudioSessionManager2).GUID;
-            Marshal.ThrowExceptionForHR(device.Activate(ref iid, 23, 0, out object manager)); // CLSCTX_ALL
-            com.Add(manager);
-            ((IAudioSessionManager2)manager).GetSessionEnumerator(out var sessions);
-            com.Add(sessions);
-            sessions.GetCount(out int count);
+            ((IMMDeviceEnumerator)com[0]).EnumAudioEndpoints(0, 1, out var devices); // outputs that are active, it may play on any of them
+            com.Add(devices);
+            devices.GetCount(out int count);
             double? to = null;
-            for (int i = 0; i < count; i++)
+            for (int d = 0; d < count; d++)
             {
-                sessions.GetSession(i, out var session);
-                com.Add(session);
-                ((IAudioSessionControl2)session).GetProcessId(out uint pid);
-                if (pid == 0 || !process.Equals(Path.GetFileNameWithoutExtension(Native.PathOf((int)pid)), StringComparison.OrdinalIgnoreCase)) continue;
-                var volume = (ISimpleAudioVolume)session;
-                if (to == null) { volume.GetMasterVolume(out float now); to = change?.Invoke(now) ?? now; }
-                if (change != null) { var none = Guid.Empty; volume.SetMasterVolume((float)to, ref none); }
+                devices.Item(d, out var device);
+                com.Add(device);
+                var iid = typeof(IAudioSessionManager2).GUID;
+                Marshal.ThrowExceptionForHR(device.Activate(ref iid, 23, 0, out object manager)); // CLSCTX_ALL
+                com.Add(manager);
+                ((IAudioSessionManager2)manager).GetSessionEnumerator(out var sessions);
+                com.Add(sessions);
+                sessions.GetCount(out int many);
+                for (int i = 0; i < many; i++)
+                {
+                    sessions.GetSession(i, out var session);
+                    com.Add(session);
+                    ((IAudioSessionControl2)session).GetProcessId(out uint pid);
+                    if (pid == 0 || !process.Equals(Path.GetFileNameWithoutExtension(Native.PathOf((int)pid)), StringComparison.OrdinalIgnoreCase)) continue;
+                    var volume = (ISimpleAudioVolume)session;
+                    if (to == null) { volume.GetMasterVolume(out float now); to = change?.Invoke(now) ?? now; }
+                    if (change != null) { var none = Guid.Empty; volume.SetMasterVolume((float)to, ref none); }
+                }
             }
             return to;
         }
@@ -51,8 +57,14 @@ static class MixerVolume
     [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IMMDeviceEnumerator
     {
-        int EnumAudioEndpoints(int flow, int state, out nint devices);
-        [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice device);
+        void EnumAudioEndpoints(int flow, int state, out IMMDeviceCollection devices);
+    }
+
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceCollection
+    {
+        void GetCount(out int count);
+        void Item(int index, out IMMDevice device);
     }
 
     [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

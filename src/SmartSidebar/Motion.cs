@@ -42,7 +42,7 @@ public sealed class Motion
     double? lockV; // opened by an alert: stay on its bubble until the mouse really moves
     Alert claude;
     bool hidden, settings, big, full;
-    double pocketV, ballX, ballV, ballRest, gulp = -1;
+    double settingsAt, pocketV, ballX, ballV, ballRest, gulp = -1;
     int kicks;
 
     public readonly Spring StripW = new(0), Top = new(0), Bottom = new(0);
@@ -64,6 +64,8 @@ public sealed class Motion
     public bool Pocket { get; private set; }
     /// <summary>The closed bar.</summary>
     public double BarWidth = SmartSidebar.Settings.DefaultBarWidth, BarLength = SmartSidebar.Settings.DefaultBarLength;
+    /// <summary>A slider in the settings is being dragged: they don't move until it's let go.</summary>
+    public bool HoldSettings;
     public bool TimerRunning;
     /// <summary>How much of the timer is left, 1 to 0.</summary>
     public double TimerLeft = 1;
@@ -379,7 +381,7 @@ public sealed class Motion
 
         if (settings && !hidden)
         {
-            double a = Math.Clamp((strip.Top + strip.Bottom - SettingsSize.H) / 2, Margin, Math.Max(Margin, height - SettingsSize.H - GearRoom));
+            double a = settingsAt = HoldSettings ? settingsAt : Math.Clamp((strip.Top + strip.Bottom - SettingsSize.H) / 2, Margin, Math.Max(Margin, height - SettingsSize.H - GearRoom));
             StripW.Target = idle; BubbleW.Target = SettingsSize.W;
             Top.Target = BubbleTop.Target = a; Bottom.Target = BubbleBottom.Target = a + SettingsSize.H;
         }

@@ -26,7 +26,7 @@ sealed class AppleMusic
     /// <summary>The track, or whether it's playing, changed.</summary>
     public event Action? Changed;
     /// <summary>Its volume in the Windows mixer, 0 to 1, after <see cref="TurnVolume"/>.</summary>
-    public event Action<double>? VolumeChanged;
+    public event Action<double?>? VolumeChanged;
 
     public AppleMusic(Player player) => this.player = player;
 
@@ -153,13 +153,16 @@ sealed class AppleMusic
         turns += notches;
         if (turning) return;
         turning = true;
-        while (turns != 0)
+        try
         {
-            double n = turns;
-            turns = 0;
-            if (await Task.Run(() => Turn(n)) is { } to) VolumeChanged?.Invoke(to);
+            while (turns != 0)
+            {
+                double n = turns;
+                turns = 0;
+                VolumeChanged?.Invoke(await Task.Run(() => Turn(n)));
+            }
         }
-        turning = false;
+        finally { turning = false; }
     }
 
     static double? Turn(double notches)
@@ -168,7 +171,7 @@ sealed class AppleMusic
         {
             return MixerVolume.Turn(Plays, volume => MixerVolume.Step(volume, notches)); // null: not playing anything yet
         }
-        catch (COMException) { return null; } // the output device went away in between
+        catch (Exception e) when (e is COMException or UnauthorizedAccessException) { return null; } // an output went away in between, or the audio service is restarting
     }
 
     static void MoveSlider(double to)

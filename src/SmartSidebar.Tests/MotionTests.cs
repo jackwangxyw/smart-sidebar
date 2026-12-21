@@ -196,6 +196,23 @@ public class MotionTests
     }
 
     [Fact]
+    public void Settings_stay_put_while_a_slider_is_held_and_move_when_let_go()
+    {
+        var m = Start();
+        m.Settings = true;
+        Run(m, 2, new(30, 720));
+        double top = m.BubbleTop.X;
+        m.HoldSettings = true;
+        m.Fit(1440, 0.25); // dragging Height down moves the strip
+        Run(m, 2, new(30, 720));
+        Assert.Equal(top, m.BubbleTop.X, 0.01);
+        m.HoldSettings = false;
+        m.Fit(1440, 0.25);
+        Run(m, 2, new(30, 720));
+        Assert.True(m.BubbleTop.X > top + 100, $"{top} -> {m.BubbleTop.X}");
+    }
+
+    [Fact]
     public void Resizing_the_bar_while_closed_springs_to_the_new_size()
     {
         var m = Start();
