@@ -22,9 +22,9 @@ public enum ItemId { Music, Claude, Codex, System, Shelf, Timer }
 /// <param name="BarWidth">The closed bar, in pixels at 100% scale.</param>
 public sealed record Settings(Side Side = Side.Right, double Up = 0.5, string? Monitor = null, bool HideForFullscreen = true,
     ItemId[]? Order = null, ItemId[]? Off = null, bool Downloads = true, bool Screenshots = true, string[]? Folders = null, string[]? Shelf = null,
-    double RingSeconds = 15, bool Sound = true, bool BigMusic = false, MusicWheel MusicWheel = MusicWheel.Scrub, double BarWidth = 6, double BarLength = 130)
+    double RingSeconds = 15, bool Sound = true, bool BigMusic = false, MusicWheel MusicWheel = MusicWheel.Scrub, double BarWidth = Settings.DefaultBarWidth, double BarLength = Settings.DefaultBarLength)
 {
-    public const double ThinnestBar = 4, ThickestBar = 12, ShortestBar = 80, LongestBar = 260;
+    public const double DefaultBarWidth = 6, DefaultBarLength = 130, ThinnestBar = 4, ThickestBar = 12, ShortestBar = 80, LongestBar = 260;
 
     /// <summary>Every item exactly once, from top to bottom.</summary>
     [JsonIgnore] public ItemId[] FullOrder => [.. (Order ?? []).Union(Enum.GetValues<ItemId>())];

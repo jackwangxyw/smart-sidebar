@@ -71,7 +71,7 @@ sealed class MusicPanel : Panel
     /// <summary>Wheel notches, when the wheel is for the volume.</summary>
     public event Action<double>? Volume;
     public MusicWheel WheelDoes;
-    double? volume; // shown in place of the position while the wheel changes it
+    double? volume; // Apple Music's, as last seen
 
     public MusicPanel(Player player)
     {
@@ -164,11 +164,12 @@ sealed class MusicPanel : Panel
     void ShowPosition()
     {
         double at = player.Position, length = player.Track?.Length ?? 0, part = length > 0 ? at / length : 0;
-        bool overlay = Scrubbing && size < 0.5, loud = Scrubbing && volume != null;
+        bool loud = WheelDoes == MusicWheel.Volume, overlay = Scrubbing && size < 0.5 && (!loud || volume != null);
         line.Part = part;
-        scrub.Part = loud ? volume!.Value : part;
+        scrub.Part = loud && volume is { } v ? v : part;
         now.Text = Ui.Clock(at);
-        by.Text = loud ? $"Volume {Math.Round(volume!.Value * 100)}%" : overlay ? $"{Ui.Clock(at)} / {Ui.Clock(length)}" : player.Track?.Artist ?? "";
+        by.Text = Scrubbing && loud && volume is { } shown ? FormattableString.Invariant($"Volume {Math.Round(shown * 100)}%")
+            : overlay ? $"{Ui.Clock(at)} / {Ui.Clock(length)}" : player.Track?.Artist ?? "";
         if (controls.IsHitTestVisible == overlay)
         {
             controls.IsHitTestVisible = !overlay;
@@ -188,10 +189,10 @@ sealed class MusicPanel : Panel
 
     public void Wheel(double notches)
     {
-        if (player.Track is not { Length: > 0 }) return;
+        if (WheelDoes == MusicWheel.Scrub && player.Track is not { Length: > 0 }) return; // the volume works on radio too
         scrubUntil = Now + 0.9;
         if (WheelDoes == MusicWheel.Volume) Volume?.Invoke(notches);
-        else { volume = null; JumpTo(player.Position + notches * Scrub); }
+        else JumpTo(player.Position + notches * Scrub);
         Turned();
     }
 

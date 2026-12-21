@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 
 namespace SmartSidebar;
@@ -9,38 +9,41 @@ static class MixerVolume
     /// <summary>2% a wheel notch.</summary>
     public static double Step(double volume, double notches) => Math.Clamp(volume + notches * 0.02, 0, 1);
 
-    /// <summary>Every session of these processes. The volume of the first, null when there is none.</summary>
-    public static double? Get(string process) => Sessions(process).Select(v => { v.GetMasterVolume(out float f); return (double?)f; }).FirstOrDefault();
+    /// <summary>The volume of the process's first session, null when it has none.</summary>
+    public static double? Get(string process) => Turn(process, null);
 
-    /// <summary>Sets every session of these processes. False when there is none.</summary>
-    public static bool Set(string process, double volume)
-    {
-        bool any = false;
-        foreach (var v in Sessions(process)) { var none = Guid.Empty; v.SetMasterVolume((float)volume, ref none); any = true; }
-        return any;
-    }
+    /// <summary>Sets every session of the process. False when it has none.</summary>
+    public static bool Set(string process, double volume) => Turn(process, _ => volume) != null;
 
-    static IEnumerable<ISimpleAudioVolume> Sessions(string process)
+    /// <summary>Every session of the process gets <paramref name="change"/> of the first one's volume.</summary>
+    /// <returns>The new volume, null when the process has no session.</returns>
+    public static double? Turn(string process, Func<double, double>? change)
     {
-        var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
-        if (enumerator.GetDefaultAudioEndpoint(0, 1, out var device) != 0) yield break; // render, multimedia: no output at all
-        var iid = typeof(IAudioSessionManager2).GUID;
-        Marshal.ThrowExceptionForHR(device.Activate(ref iid, 23, 0, out object o)); // CLSCTX_ALL
-        ((IAudioSessionManager2)o).GetSessionEnumerator(out var sessions);
-        sessions.GetCount(out int count);
-        for (int i = 0; i < count; i++)
+        var com = new List<object> { new MMDeviceEnumerator() };
+        try
         {
-            sessions.GetSession(i, out var control);
-            var c2 = (IAudioSessionControl2)control;
-            c2.GetProcessId(out uint pid);
-            if (pid != 0 && Name(pid) is { } name && name.Equals(process, StringComparison.OrdinalIgnoreCase)) yield return (ISimpleAudioVolume)control;
+            if (((IMMDeviceEnumerator)com[0]).GetDefaultAudioEndpoint(0, 1, out var device) != 0) return null; // render, multimedia: no output at all
+            com.Add(device);
+            var iid = typeof(IAudioSessionManager2).GUID;
+            Marshal.ThrowExceptionForHR(device.Activate(ref iid, 23, 0, out object manager)); // CLSCTX_ALL
+            com.Add(manager);
+            ((IAudioSessionManager2)manager).GetSessionEnumerator(out var sessions);
+            com.Add(sessions);
+            sessions.GetCount(out int count);
+            double? to = null;
+            for (int i = 0; i < count; i++)
+            {
+                sessions.GetSession(i, out var session);
+                com.Add(session);
+                ((IAudioSessionControl2)session).GetProcessId(out uint pid);
+                if (pid == 0 || !process.Equals(Path.GetFileNameWithoutExtension(Native.PathOf((int)pid)), StringComparison.OrdinalIgnoreCase)) continue;
+                var volume = (ISimpleAudioVolume)session;
+                if (to == null) { volume.GetMasterVolume(out float now); to = change?.Invoke(now) ?? now; }
+                if (change != null) { var none = Guid.Empty; volume.SetMasterVolume((float)to, ref none); }
+            }
+            return to;
         }
-    }
-
-    static string? Name(uint pid)
-    {
-        try { using var p = Process.GetProcessById((int)pid); return p.ProcessName; }
-        catch (ArgumentException) { return null; } // it just ended
+        finally { foreach (var o in com) Marshal.ReleaseComObject(o); }
     }
 
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator { }

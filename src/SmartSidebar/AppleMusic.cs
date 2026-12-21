@@ -166,9 +166,7 @@ sealed class AppleMusic
     {
         try
         {
-            if (MixerVolume.Get(Plays) is not { } volume) return null; // not playing anything yet
-            double to = MixerVolume.Step(volume, notches);
-            return MixerVolume.Set(Plays, to) ? to : null;
+            return MixerVolume.Turn(Plays, volume => MixerVolume.Step(volume, notches)); // null: not playing anything yet
         }
         catch (COMException) { return null; } // the output device went away in between
     }

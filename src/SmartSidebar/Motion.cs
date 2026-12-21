@@ -63,7 +63,7 @@ public sealed class Motion
     public int? Pinned { get; private set; }
     public bool Pocket { get; private set; }
     /// <summary>The closed bar.</summary>
-    public double BarWidth = 6, BarLength = 130;
+    public double BarWidth = SmartSidebar.Settings.DefaultBarWidth, BarLength = SmartSidebar.Settings.DefaultBarLength;
     public bool TimerRunning;
     /// <summary>How much of the timer is left, 1 to 0.</summary>
     public double TimerLeft = 1;
