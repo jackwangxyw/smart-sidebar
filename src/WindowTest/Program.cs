@@ -491,7 +491,11 @@ static class Program
         Check(Saved.FullOrder.SequenceEqual(Enum.GetValues<ItemId>()), $"and back down: {string.Join(" ", Saved.FullOrder)}");
         Press(R(100), settings + 68 + 16 + 2 * 32); Check(!Saved.IsOn(ItemId.Codex), "turned Codex off");
         Press(R(40), settings + 36);
-        Drag(R(170), settings + 219, R(60), settings + 219); double low = Saved.Up;
+        bool Panel(double v) => Win.WindowAt((int)(screen.Right - 1 - R(170) * screen.Scale), (int)(screen.Top + v * screen.Scale)) == bar.Window;
+        Move(R(170), settings + 219); Thread.Sleep(200); Win.Press(); Thread.Sleep(80); Glide(R(60), settings + 219, 0.4); Thread.Sleep(400);
+        Check(Panel(settings + 4), "the settings held still while the slider was dragged"); Picture("use-holding");
+        Win.Release(); Thread.Sleep(900);
+        Check(!Panel(settings + 4), "and moved once it was let go"); double low = Saved.Up;
         Check(low is > 0.08 and < 0.3, $"dragged the height slider down to {low}"); Picture("use-low");
         Away(); Thread.Sleep(500);
         double tall = (screen.Bottom - screen.Top) / screen.Scale, moved = Math.Min(tall * (1 - low), tall - 235 - 82) - 218; // five items are left, so the strip is 470 long
