@@ -47,20 +47,24 @@ static class MixerVolume
                     sessions.GetCount(out int many);
                     for (int i = 0; i < many; i++)
                     {
-                        sessions.GetSession(i, out var session);
-                        com.Add(session);
-                        var control = (IAudioSessionControl2)session;
-                        control.GetProcessId(out uint pid);
-                        if (pid == 0 || !process.Equals(Path.GetFileNameWithoutExtension(Native.PathOf((int)pid)), StringComparison.OrdinalIgnoreCase)) continue;
-                        var volume = (ISimpleAudioVolume)session;
-                        volume.GetMasterVolume(out float now);
-                        double to = change?.Invoke(now) ?? now;
-                        if (change != null) { var none = Guid.Empty; volume.SetMasterVolume((float)to, ref none); }
-                        control.GetState(out int state);
-                        found.Add((state == 1, to)); // AudioSessionStateActive
+                        try
+                        {
+                            sessions.GetSession(i, out var session);
+                            com.Add(session);
+                            var control = (IAudioSessionControl2)session;
+                            control.GetProcessId(out uint pid);
+                            if (pid == 0 || !process.Equals(Path.GetFileNameWithoutExtension(Native.PathOf((int)pid)), StringComparison.OrdinalIgnoreCase)) continue;
+                            var volume = (ISimpleAudioVolume)session;
+                            control.GetState(out int state); // before the change, so a session that was changed is always counted
+                            volume.GetMasterVolume(out float now);
+                            double to = change?.Invoke(now) ?? now;
+                            if (change != null) { var none = Guid.Empty; volume.SetMasterVolume((float)to, ref none); }
+                            found.Add((state == 1, to)); // AudioSessionStateActive
+                        }
+                        catch (Exception e) when (Expected(e)) { } // a session that went away: the rest still change
                     }
                 }
-                catch (Exception e) when (Expected(e)) { } // the others still change
+                catch (Exception e) when (Expected(e)) { } // an output that went away: the others still change
             }
             return Shown(found);
         }
@@ -106,7 +110,7 @@ static class MixerVolume
     [ComImport, Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IAudioSessionControl2
     {
-        int GetState(out int state); int GetDisplayName(out nint name); int SetDisplayName(nint name, nint context);
+        void GetState(out int state); int GetDisplayName(out nint name); int SetDisplayName(nint name, nint context);
         int GetIconPath(out nint path); int SetIconPath(nint path, nint context); int GetGroupingParam(out Guid g); int SetGroupingParam(nint g, nint context);
         int RegisterAudioSessionNotification(nint client); int UnregisterAudioSessionNotification(nint client);
         int GetSessionIdentifier(out nint id); int GetSessionInstanceIdentifier(out nint id);

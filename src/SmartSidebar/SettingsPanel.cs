@@ -16,7 +16,7 @@ sealed class SettingsPanel : Panel
     readonly StackPanel nav = new() { Orientation = Orientation.Horizontal };
     readonly TextBlock title = Ui.Text(16, 20, Ui.Medium, Ui.Ink, "");
     readonly Tap back;
-    int shown, items;
+    int shown;
     readonly Choice<Side> side = new([("Left", Side.Left), ("Right", Side.Right)]);
     readonly Choice<double> up = new([("1/4 up", 0.25), ("Halfway", 0.5), ("3/4 up", 0.75)]);
     readonly Choice<double> ring = new([("5 s", 5), ("15 s", 15), ("1 min", 60), ("Hover", 0)]);
@@ -26,7 +26,7 @@ sealed class SettingsPanel : Panel
     Choice<string>? monitor;
     readonly Switch fullscreen = new("Hide for fullscreen apps"), startup = new("Start with Windows"), downloads = new("Recent downloads"), screenshots = new("Recent screenshots"), sound = new("Sound"), claudeCode = new("Connect to Claude Code");
     readonly Canvas rows = new() { Width = Inner, Height = RowHeight * Names.Length };
-    readonly Dictionary<ItemId, Switch> switches = [];
+    readonly Dictionary<ItemId, Switch> items = [];
     readonly StackPanel folders = new();
     readonly TextBlock notice = Small();
     Settings settings = new();
@@ -42,7 +42,6 @@ sealed class SettingsPanel : Panel
         Add(nav, 24, 26);
         back = new Tap(new StackPanel { Orientation = Orientation.Horizontal, Children = { new Icon("back", 18, 1.8), title } }, pressed: 0.95) { Visibility = Visibility.Hidden }.Named("Back");
         title.Margin = new(6, 0, 0, 0);
-        back.Click += () => Turn(items);
         Add(back, 18, 26);
 
         // A page with a tab, or an item's own page, opened from its row, when it has no tab
@@ -69,7 +68,8 @@ sealed class SettingsPanel : Panel
         var add = new Tap(Ui.Text(13, 16, Ui.Regular, Ui.Dim, "Add a folder"), pressed: 0.97) { Height = RowHeight, HorizontalAlignment = HorizontalAlignment.Left };
         add.Click += () => AddFolder?.Invoke();
         Page("Bar", true, Field("Side", side), Field("Height", up, height), Field("Size when closed", Short("Width", width), Short("Length", length)));
-        items = Page("Items", true, rows);
+        int itemsPage = Page("Items", true, rows);
+        back.Click += () => Turn(itemsPage);
         Page("General", true, Field("Monitor", monitors), fullscreen, startup);
         var more = new Dictionary<ItemId, int>
         {
@@ -106,7 +106,7 @@ sealed class SettingsPanel : Panel
 
         foreach (var (id, name, icon) in Names)
         {
-            var row = switches[id] = new(name, icon, more.TryGetValue(id, out int page) ? () => Turn(page) : null) { RenderTransform = new TranslateTransform() };
+            var row = items[id] = new(name, icon, more.TryGetValue(id, out int page) ? () => Turn(page) : null) { RenderTransform = new TranslateTransform() };
             row.Flipped += on => Change(settings.Turn(id, on));
             row.Dragged += y => DragRow(id, y);
             row.Dropped += () => { dragged = null; PlaceRows(true); };
@@ -119,7 +119,7 @@ sealed class SettingsPanel : Panel
     public bool ClaudeCode { set => claudeCode.On = value; }
     public string Notice { set => notice.Text = value; }
 
-    static TextBlock Label(string text, double above = 0) { var t = Ui.Text(13, 16, Ui.Regular, Ui.Dim, text); t.Margin = new(0, above, 0, 7); return t; }
+    static TextBlock Label(string text) { var t = Ui.Text(13, 16, Ui.Regular, Ui.Dim, text); t.Margin = new(0, 0, 0, 7); return t; }
 
     // A slider with its name on its left
     static StackPanel Short(string label, Slide slide)
@@ -165,10 +165,11 @@ sealed class SettingsPanel : Panel
         title.Text = pages[page].Name;
         if (item != wasItem)
         {
-            var to = pages[page].Page;
-            ((TranslateTransform)to.RenderTransform).X = item ? 60 : -60;
+            var to = pages[page].Page; var move = (TranslateTransform)to.RenderTransform;
+            move.BeginAnimation(TranslateTransform.XProperty, null); to.BeginAnimation(OpacityProperty, null); // the last slide's held values would hide the new start
+            move.X = item ? 60 : -60;
             to.Opacity = 0;
-            Ui.Animate((TranslateTransform)to.RenderTransform, TranslateTransform.XProperty, 0, 0.35, Ui.Glide);
+            Ui.Animate(move, TranslateTransform.XProperty, 0, 0.35, Ui.Glide);
             Ui.Animate(to, OpacityProperty, 1, 0.25, Ui.Ease);
         }
         shown = page;
@@ -182,7 +183,7 @@ sealed class SettingsPanel : Panel
         side.Value = s.Side; up.Value = s.Up; height.Value = s.Up; width.Value = s.BarWidth; length.Value = s.BarLength; wheel.Value = s.MusicWheel; ring.Value = s.RingSeconds;
         fullscreen.On = s.HideForFullscreen; downloads.On = s.Downloads; screenshots.On = s.Screenshots; sound.On = s.Sound;
         if (monitor != null) monitor.Value = s.Monitor ?? "";
-        foreach (var (id, row) in switches) row.On = s.IsOn(id);
+        foreach (var (id, row) in items) row.On = s.IsOn(id);
         if (dragged == null) PlaceRows(false);
         folders.Children.Clear();
         foreach (string folder in s.Folders ?? [])
@@ -206,7 +207,7 @@ sealed class SettingsPanel : Panel
     void PlaceRows(bool slide)
     {
         var order = settings.FullOrder;
-        foreach (var (id, row) in switches)
+        foreach (var (id, row) in items)
         {
             if (id == dragged) continue;
             var move = (TranslateTransform)row.RenderTransform;
@@ -219,7 +220,7 @@ sealed class SettingsPanel : Panel
     void DragRow(ItemId id, double y)
     {
         dragged = id;
-        var row = switches[id];
+        var row = items[id];
         double top = Math.Clamp(Mouse.GetPosition(rows).Y - y, 0, rows.Height - RowHeight);
         var move = (TranslateTransform)row.RenderTransform;
         move.BeginAnimation(TranslateTransform.YProperty, null);
@@ -342,7 +343,7 @@ sealed class SettingsPanel : Panel
                 Children.Add(more);
             }
 
-            MouseLeftButtonDown += (_, e) => { e.Handled = true; pressed = e.GetPosition(this); CaptureMouse(); };
+            MouseLeftButtonDown += (_, e) => { e.Handled = true; if (CaptureMouse()) pressed = e.GetPosition(this); };
             MouseMove += (_, e) =>
             {
                 if (icon == null || pressed is not { } from) return;

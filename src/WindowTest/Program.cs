@@ -800,7 +800,7 @@ static class Program
             using var file = File.Create(Path.Combine(outDir, $"look-{name}.png"));
             png.Save(file);
         }
-        void Press(double u, double v) { Move(u, v); Thread.Sleep(200); Win.Click(); Thread.Sleep(1500); }
+        void Press(double u, double v, int wait = 1500) { Move(u, v); Thread.Sleep(200); Win.Click(); Thread.Sleep(wait); }
         double top = ItemV(0) - 63, gear = ItemV(5) + 63 + 34, settings = MidV - Motion.SettingsSize.H / 2; // the strip's top, the gear, the top of the settings
         string[] names = ["music", "claude", "codex", "system", "shelf", "timer"];
         using (var bar = new Sidebar("--still", "on"))
@@ -810,7 +810,8 @@ static class Program
             Press(Motion.GearU, gear); Move(170, settings + 300); Thread.Sleep(600); Shot("settings");
             Press(340 - 80, settings + 36); Move(170, settings + 410); Thread.Sleep(600); Shot("settings-items");
             Press(84, settings + 68 + 16); Move(170, settings + 410); Thread.Sleep(600); Shot("settings-music"); // the arrow on Music's row
-            Press(300, settings + 36); Press(84, settings + 68 + 16 + 4 * 32); Move(170, settings + 410); Thread.Sleep(600); Shot("settings-shelf"); // back, then Shelf's arrow
+            Press(300, settings + 36); Press(84, settings + 68 + 16 + 4 * 32, 60); Shot("settings-shelf-sliding"); // back, then Shelf's arrow: the second item page slides in too
+            Move(170, settings + 410); Thread.Sleep(600); Shot("settings-shelf");
             Press(300, settings + 36); Press(340 - 140, settings + 36); Move(170, settings + 410); Thread.Sleep(600); Shot("settings-general");
             Press(38, settings + 36); Away(); Shot("closed-again");
             OpenAt(3); Press(34, ItemV(3)); Away(); Shot("pinned");

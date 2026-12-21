@@ -139,7 +139,7 @@ class Tap : Border
         if (content is FrameworkElement e) (e.HorizontalAlignment, e.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
         MouseEnter += (_, _) => Ui.Animate(fill, this.hover, 0.15);
         MouseLeave += (_, _) => Ui.Animate(fill, this.normal, 0.15);
-        MouseLeftButtonDown += (_, e) => { e.Handled = true; CaptureMouse(); Press(this.pressed); };
+        MouseLeftButtonDown += (_, e) => { e.Handled = true; if (CaptureMouse()) Press(this.pressed); }; // only a capture is sure to end in LostMouseCapture
         MouseLeftButtonUp += (_, e) =>
         {
             if (!IsMouseCaptured) return;
