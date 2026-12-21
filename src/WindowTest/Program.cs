@@ -809,7 +809,9 @@ static class Program
             for (int i = 0; i < 6; i++) { OpenAt(i); Shot(names[i]); }
             Press(Motion.GearU, gear); Move(170, settings + 300); Thread.Sleep(600); Shot("settings");
             Press(340 - 80, settings + 36); Move(170, settings + 410); Thread.Sleep(600); Shot("settings-items");
-            Press(340 - 140, settings + 36); Move(170, settings + 410); Thread.Sleep(600); Shot("settings-timer");
+            Press(84, settings + 68 + 16); Move(170, settings + 410); Thread.Sleep(600); Shot("settings-music"); // the arrow on Music's row
+            Press(300, settings + 36); Press(84, settings + 68 + 16 + 4 * 32); Move(170, settings + 410); Thread.Sleep(600); Shot("settings-shelf"); // back, then Shelf's arrow
+            Press(300, settings + 36); Press(340 - 140, settings + 36); Move(170, settings + 410); Thread.Sleep(600); Shot("settings-general");
             Press(38, settings + 36); Away(); Shot("closed-again");
             OpenAt(3); Press(34, ItemV(3)); Away(); Shot("pinned");
             OpenAt(0); Press(230, top + 47); Shot("music-big");

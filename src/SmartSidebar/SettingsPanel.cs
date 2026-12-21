@@ -12,7 +12,11 @@ sealed class SettingsPanel : Panel
     static readonly (ItemId Id, string Name, string Icon)[] Names =
         [(ItemId.Music, "Music", "music"), (ItemId.Claude, "Claude usage", "claude"), (ItemId.Codex, "Codex usage", "codex"), (ItemId.System, "System", "pc"), (ItemId.Shelf, "Shelf", "shelf"), (ItemId.Timer, "Timer", "timer")];
 
-    readonly List<(TextBlock Tab, FrameworkElement Page)> pages = [];
+    readonly List<(TextBlock? Tab, FrameworkElement Page, string Name)> pages = [];
+    readonly StackPanel nav = new() { Orientation = Orientation.Horizontal };
+    readonly TextBlock title = Ui.Text(16, 20, Ui.Medium, Ui.Ink, "");
+    readonly Tap back;
+    int shown, items;
     readonly Choice<Side> side = new([("Left", Side.Left), ("Right", Side.Right)]);
     readonly Choice<double> up = new([("1/4 up", 0.25), ("Halfway", 0.5), ("3/4 up", 0.75)]);
     readonly Choice<double> ring = new([("5 s", 5), ("15 s", 15), ("1 min", 60), ("Hover", 0)]);
@@ -22,7 +26,7 @@ sealed class SettingsPanel : Panel
     Choice<string>? monitor;
     readonly Switch fullscreen = new("Hide for fullscreen apps"), startup = new("Start with Windows"), downloads = new("Recent downloads"), screenshots = new("Recent screenshots"), sound = new("Sound"), claudeCode = new("Connect to Claude Code");
     readonly Canvas rows = new() { Width = Inner, Height = RowHeight * Names.Length };
-    readonly Dictionary<ItemId, Switch> items = [];
+    readonly Dictionary<ItemId, Switch> switches = [];
     readonly StackPanel folders = new();
     readonly TextBlock notice = Small();
     Settings settings = new();
@@ -35,32 +39,45 @@ sealed class SettingsPanel : Panel
     public SettingsPanel()
     {
         (Width, Height) = (340, 436);
-        var nav = new StackPanel { Orientation = Orientation.Horizontal };
         Add(nav, 24, 26);
+        back = new Tap(new StackPanel { Orientation = Orientation.Horizontal, Children = { new Icon("back", 18, 1.8), title } }, pressed: 0.95) { Visibility = Visibility.Hidden }.Named("Back");
+        title.Margin = new(6, 0, 0, 0);
+        back.Click += () => Turn(items);
+        Add(back, 18, 26);
 
-        void Page(string name, params UIElement[] parts)
+        // A page with a tab, or an item's own page, opened from its row, when it has no tab
+        int Page(string name, bool tab, params UIElement[] parts)
         {
             var stack = new StackPanel { Width = Inner };
             foreach (var part in parts) stack.Children.Add(part);
-            var page = new ScrollViewer { Content = stack, Width = Inner, Height = 324, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false };
+            var page = new ScrollViewer { Content = stack, Width = Inner, Height = 324, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false, RenderTransform = new TranslateTransform() };
             Glide(page);
             Add(page, 24, 68);
-            var tab = Ui.Text(16, 20, Ui.Medium, Ui.Faint, name);
             int index = pages.Count;
-            var tap = new Tap(tab, pressed: 0.95) { Margin = new(0, 0, 16, 0) }.Named(name);
-            tap.Click += () => Turn(index);
-            nav.Children.Add(tap);
-            pages.Add((tab, page));
+            TextBlock? text = null;
+            if (tab)
+            {
+                text = Ui.Text(16, 20, Ui.Medium, Ui.Faint, name);
+                var tap = new Tap(text, pressed: 0.95) { Margin = new(0, 0, 16, 0) }.Named(name);
+                tap.Click += () => Turn(index);
+                nav.Children.Add(tap);
+            }
+            pages.Add((text, page, name));
+            return index;
         }
 
-        Page("Bar", Field("Side", side), Field("Height", up, height), Field("Width when closed", width), Field("Length when closed", length), Field("Monitor", monitors), fullscreen, startup);
         var add = new Tap(Ui.Text(13, 16, Ui.Regular, Ui.Dim, "Add a folder"), pressed: 0.97) { Height = RowHeight, HorizontalAlignment = HorizontalAlignment.Left };
         add.Click += () => AddFolder?.Invoke();
-        var music = Field("Mouse wheel over music", wheel);
-        music.Margin = new(0, 12, 0, 0);
-        Page("Items", rows, music, Label("Shelf shows when it's empty", 12), downloads, screenshots, folders, add);
-        Page("Timer", Field("When time's up, ring for", ring), sound);
-        Page("Claude", claudeCode);
+        Page("Bar", true, Field("Side", side), Field("Height", up, height), Field("Size when closed", Short("Width", width), Short("Length", length)));
+        items = Page("Items", true, rows);
+        Page("General", true, Field("Monitor", monitors), fullscreen, startup);
+        var more = new Dictionary<ItemId, int>
+        {
+            [ItemId.Music] = Page("Music", false, Field("Mouse wheel", wheel)),
+            [ItemId.Claude] = Page("Claude usage", false, claudeCode),
+            [ItemId.Shelf] = Page("Shelf", false, downloads, screenshots, folders, add),
+            [ItemId.Timer] = Page("Timer", false, Field("When time's up, ring for", ring), sound),
+        };
         Turn(0);
 
         var close = new Tap(new Icon("x", 13, 1.6), Color.FromArgb(0x18, 255, 255, 255), Color.FromArgb(0x30, 255, 255, 255)) { CornerRadius = new(14) }.Size(28, 28).Named("Close settings");
@@ -89,7 +106,7 @@ sealed class SettingsPanel : Panel
 
         foreach (var (id, name, icon) in Names)
         {
-            var row = items[id] = new(name, icon) { RenderTransform = new TranslateTransform() };
+            var row = switches[id] = new(name, icon, more.TryGetValue(id, out int page) ? () => Turn(page) : null) { RenderTransform = new TranslateTransform() };
             row.Flipped += on => Change(settings.Turn(id, on));
             row.Dragged += y => DragRow(id, y);
             row.Dropped += () => { dragged = null; PlaceRows(true); };
@@ -103,6 +120,15 @@ sealed class SettingsPanel : Panel
     public string Notice { set => notice.Text = value; }
 
     static TextBlock Label(string text, double above = 0) { var t = Ui.Text(13, 16, Ui.Regular, Ui.Dim, text); t.Margin = new(0, above, 0, 7); return t; }
+
+    // A slider with its name on its left
+    static StackPanel Short(string label, Slide slide)
+    {
+        var text = Ui.Text(13, 16, Ui.Regular, Ui.Dim, label);
+        (text.Width, text.VerticalAlignment) = (56, VerticalAlignment.Center);
+        (slide.Width, slide.Margin) = (Inner - 56, new());
+        return new StackPanel { Orientation = Orientation.Horizontal, Children = { text, slide } };
+    }
 
     static StackPanel Field(string label, params UIElement[] controls)
     {
@@ -125,13 +151,27 @@ sealed class SettingsPanel : Panel
         };
     }
 
+    // An item's page slides in from the right, and going back slides Items in from the left.
     void Turn(int page)
     {
+        bool item = pages[page].Tab == null, wasItem = pages[shown].Tab == null;
         for (int i = 0; i < pages.Count; i++)
         {
-            pages[i].Tab.Foreground = i == page ? Ui.Ink : Ui.Faint;
+            if (pages[i].Tab is { } tab) tab.Foreground = i == page ? Ui.Ink : Ui.Faint;
             pages[i].Page.Visibility = i == page ? Visibility.Visible : Visibility.Hidden;
         }
+        nav.Visibility = item ? Visibility.Hidden : Visibility.Visible;
+        back.Visibility = item ? Visibility.Visible : Visibility.Hidden;
+        title.Text = pages[page].Name;
+        if (item != wasItem)
+        {
+            var to = pages[page].Page;
+            ((TranslateTransform)to.RenderTransform).X = item ? 60 : -60;
+            to.Opacity = 0;
+            Ui.Animate((TranslateTransform)to.RenderTransform, TranslateTransform.XProperty, 0, 0.35, Ui.Glide);
+            Ui.Animate(to, OpacityProperty, 1, 0.25, Ui.Ease);
+        }
+        shown = page;
     }
 
     void Change(Settings to) { if (to == settings) return; bool order = to.Order != settings.Order; Changed?.Invoke(to); if (order) PlaceRows(true); } // the window calls Show
@@ -142,7 +182,7 @@ sealed class SettingsPanel : Panel
         side.Value = s.Side; up.Value = s.Up; height.Value = s.Up; width.Value = s.BarWidth; length.Value = s.BarLength; wheel.Value = s.MusicWheel; ring.Value = s.RingSeconds;
         fullscreen.On = s.HideForFullscreen; downloads.On = s.Downloads; screenshots.On = s.Screenshots; sound.On = s.Sound;
         if (monitor != null) monitor.Value = s.Monitor ?? "";
-        foreach (var (id, row) in items) row.On = s.IsOn(id);
+        foreach (var (id, row) in switches) row.On = s.IsOn(id);
         if (dragged == null) PlaceRows(false);
         folders.Children.Clear();
         foreach (string folder in s.Folders ?? [])
@@ -166,7 +206,7 @@ sealed class SettingsPanel : Panel
     void PlaceRows(bool slide)
     {
         var order = settings.FullOrder;
-        foreach (var (id, row) in items)
+        foreach (var (id, row) in switches)
         {
             if (id == dragged) continue;
             var move = (TranslateTransform)row.RenderTransform;
@@ -179,7 +219,7 @@ sealed class SettingsPanel : Panel
     void DragRow(ItemId id, double y)
     {
         dragged = id;
-        var row = items[id];
+        var row = switches[id];
         double top = Math.Clamp(Mouse.GetPosition(rows).Y - y, 0, rows.Height - RowHeight);
         var move = (TranslateTransform)row.RenderTransform;
         move.BeginAnimation(TranslateTransform.YProperty, null);
@@ -257,7 +297,7 @@ sealed class SettingsPanel : Panel
 
         void Follow(MouseEventArgs e)
         {
-            held = low + (high - low) * Math.Clamp((e.GetPosition(this).X - Thumb) / (Inner - 2 * Thumb), 0, 1);
+            held = low + (high - low) * Math.Clamp((e.GetPosition(this).X - Thumb) / (Width - 2 * Thumb), 0, 1);
             InvalidateVisual();
             Moved?.Invoke(held);
         }
@@ -267,8 +307,8 @@ sealed class SettingsPanel : Panel
         protected override void OnRender(DrawingContext dc)
         {
             dc.DrawRectangle(Brushes.Transparent, null, new(RenderSize));
-            double shown = IsMouseCaptured ? held : value, x = Thumb + (Inner - 2 * Thumb) * Math.Clamp((shown - low) / (high - low), 0, 1), track = 5 + Grow, r = Thumb + 2.5 * Grow;
-            dc.DrawRoundedRectangle(Ui.Track, null, new(0, (Tall - track) / 2, Inner, track), track / 2, track / 2);
+            double shown = IsMouseCaptured ? held : value, x = Thumb + (Width - 2 * Thumb) * Math.Clamp((shown - low) / (high - low), 0, 1), track = 5 + Grow, r = Thumb + 2.5 * Grow;
+            dc.DrawRoundedRectangle(Ui.Track, null, new(0, (Tall - track) / 2, Width, track), track / 2, track / 2);
             dc.DrawRoundedRectangle(Ui.Ink, null, new(0, (Tall - track) / 2, x, track), track / 2, track / 2);
             dc.DrawEllipse(Ui.Ink, null, new(x, Tall / 2), r, r);
         }
@@ -285,7 +325,7 @@ sealed class SettingsPanel : Panel
         public event Action<double>? Dragged;
         public event Action? Dropped;
 
-        public Switch(string name, string? icon = null)
+        public Switch(string name, string? icon = null, Action? open = null)
         {
             (Width, Height, Background, Cursor) = (Inner, RowHeight, Brushes.Black, Cursors.Hand);
             this.Named(name);
@@ -295,6 +335,12 @@ sealed class SettingsPanel : Panel
             if (icon != null) Children.Add(new Icon(icon, 20, 1.6) { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center });
             var dot = new Border { Width = 16, Height = 16, CornerRadius = new(8), Background = knob, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(3, 0, 0, 0), RenderTransform = move };
             Children.Add(new Border { Width = 38, Height = 22, CornerRadius = new(11), Background = track, HorizontalAlignment = HorizontalAlignment.Right, Child = dot });
+            if (open != null)
+            {
+                var more = new Tap(new Icon("more", 16, 1.8, Ui.Faint), Colors.Transparent, Color.FromArgb(0x18, 255, 255, 255)) { CornerRadius = new(14), HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 0, 46, 0) }.Size(28, 28).Named(name + " settings");
+                more.Click += open;
+                Children.Add(more);
+            }
 
             MouseLeftButtonDown += (_, e) => { e.Handled = true; pressed = e.GetPosition(this); CaptureMouse(); };
             MouseMove += (_, e) =>

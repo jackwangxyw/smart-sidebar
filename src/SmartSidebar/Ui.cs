@@ -76,6 +76,7 @@ sealed class Icon : FrameworkElement
         ["music"] = Line("M9 18V5.5l10-2V16M6.5 15.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0 -5zM16.5 13.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0 -5z"),
         ["gear"] = Line("M12 9a3 3 0 1 1 0 6a3 3 0 1 1 0 -6z" + Gear()),
         ["plus"] = Line("M12 5v14M5 12h14"), ["minus"] = Line("M5 12h14"), ["x"] = Line("m5 5 14 14M19 5 5 19"), ["reset"] = Line("M5 12a7 7 0 1 0 2.2-5.1M5 4v4h4"),
+        ["back"] = Line("M15 5l-7 7 7 7"), ["more"] = Line("m9.5 6 6 6-6 6"),
         ["prev"] = Fill("M6 5h2.5v14H6zM20 5v14L9.5 12z"), ["next"] = Fill("M15.5 5H18v14h-2.5zM4 5v14l10.5-7z"),
         ["play"] = Fill("M7 4.5v15L20 12z"), ["pause"] = Fill("M6.5 5h4v14h-4zM13.5 5h4v14h-4z"),
     };
