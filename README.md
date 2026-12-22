@@ -15,19 +15,17 @@ A sidebar for Windows that stays out of the way until you need it.
 
 - **Music**: play, pause and skip in Spotify, Apple Music, a browser or any other
   player that uses Windows' media controls. The mouse wheel scrubs through the
-  song or changes the volume of that player only. Click the cover to make it big
+  song or changes the volume of that player only.
 - **Claude**: 5-hour and weekly usage. The bar turns green when Claude Code
-  finishes and amber when it wants permission. Open goes to the right window,
-  even on another virtual desktop. Orange at 90% of the 5-hour limit, red when it's
+  finishes and amber when it wants permission. Orange at 90% of the 5-hour limit, red when it's
   used up
 - **Codex**: the same usage numbers
 - **System**: CPU, RAM and GPU load
 - **Shelf**: drag a file onto the bar to keep it at hand, drag it out into any
-  app. Also shows recent downloads, screenshots and any folders you add. Files
-  stay where they are, the shelf only remembers them
+  app. Also shows recent downloads, screenshots and any folders you add. 
 - **Timer**: drains inside the bar while it runs, then rings
 - Click an icon to pin its bubble
-- Left or right edge, any height, any monitor, adjustable size. Every item can be
+- Can be docked on the left or right edge, at any height, on any monitor, and is adjustable in size. Every item can be
   moved or turned off
 
 ## Install
@@ -40,8 +38,7 @@ ask for administrator rights. It isn't signed, so Windows may warn about it.
 
 To see Claude usage and alerts, open the settings (the gear at the end of the
 strip), then Items, the arrow on Claude usage, and turn on Connect to Claude Code.
-This adds two hooks and a status line to Claude Code's `settings.json`. A status
-line you already have keeps working, and turning it off puts everything back.
+This adds two hooks and a status line to Claude Code's `settings.json`. Turning it off puts everything back.
 
 ## Known limitations
 
