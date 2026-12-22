@@ -467,8 +467,8 @@ public class MotionTests
             longest = Math.Max(longest, still);
             before = p;
         }
-        Assert.InRange(full, 38, 42); // every 1.5 s, for a minute
-        Assert.InRange(empty, 38, 42);
+        Assert.InRange(full, 24, 26); // every 2.4 s, for a minute
+        Assert.InRange(empty, 24, 26);
         Assert.InRange(longest, 0, 0.2);
         Assert.Equal(TimeSpan.FromMilliseconds(16), m.NextFrame);
         m.ClearClaude();
