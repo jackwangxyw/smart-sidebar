@@ -27,8 +27,7 @@ A sidebar for Windows that stays out of the way until you need it.
 - Click an icon to pin its bubble
 - Can be docked on the left or right edge, at any height, on any monitor, and is adjustable in size. Every item can be
   moved or turned off
-- About 35 MB of RAM, and under 0.1% of one CPU core while nothing on it moves
-  (measured on a Ryzen 9 9900X)
+- Only uses about 35 MB of RAM, and no CPU usage when idle
 
 ## Install
 
@@ -43,11 +42,12 @@ strip), then Items, the arrow on Claude usage, and turn on Connect to Claude Cod
 This adds two hooks and a status line to Claude Code's `settings.json`. Turning it off puts everything back.
 
 ## Known limitations
-
+- Currently Windows only, if theres enough demand I'll make a linux version.
 - Music needs a player that uses Windows' media controls. VLC 3 doesn't.
 - Claude's usage numbers come from Claude Code, so they only update while you use
   it.
 - When a window is maximized, the bar covers a few pixels of its scrollbar.
+- Please report any bugs/feature requests in github issues.
 
 ## Building
 
