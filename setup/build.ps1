@@ -8,6 +8,8 @@ if (Test-Path $stage) { Remove-Item "$stage\*" }
 
 dotnet publish $project -c Release -r win-x64 --self-contained false -p:PublishReadyToRun=true -p:DebugType=none -o $stage
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
+Copy-Item "$PSScriptRoot\..\LICENSE" "$stage\LICENSE.txt"
+Copy-Item "$project\Fonts\Inter-LICENSE.txt" $stage
 
 # The uninstaller deletes exactly what was installed, nothing else that ended up in the folder.
 Get-ChildItem $stage -File | ForEach-Object { "Delete `"`$INSTDIR\$($_.Name)`"" } | Set-Content "$out\files.nsh" -Encoding ascii

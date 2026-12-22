@@ -35,7 +35,7 @@ A sidebar for Windows that stays out of the way until you need it.
 Needs Windows 10 (version 2004) or later and the
 [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
 
-Run `smart-sidebar-0.1.1-setup.exe`. It installs for your user only and doesn't
+Run `smart-sidebar-0.1.1-setup.exe` from the [releases](../../releases). It installs for your user only and doesn't
 ask for administrator rights. It isn't signed, so Windows may warn about it.
 
 To see Claude usage and alerts, open the settings (the gear at the end of the
@@ -64,4 +64,4 @@ Build output goes to `%LOCALAPPDATA%\SmartSidebar\build`.
 
 ## License
 
-GPL 3.0. The Inter typeface is under the SIL Open Font License.
+[GPL 3.0](LICENSE). The Inter typeface is under the SIL Open Font License.
