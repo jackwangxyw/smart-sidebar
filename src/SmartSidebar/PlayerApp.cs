@@ -13,10 +13,13 @@ static class PlayerApp
         return pid => path != null && path.Equals(Native.PathOf(pid), StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>A website installed as an app starts through a small program next to the browser.</summary>
+    public static string Plays(string shortcut) => shortcut.Replace("_proxy.exe", ".exe", StringComparison.OrdinalIgnoreCase);
+
     // An id an app made up itself is on its shortcut in the Start menu.
     static string? ShortcutOf(string id)
     {
         dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")!)!;
-        return shell.NameSpace("shell:AppsFolder").ParseName(id)?.ExtendedProperty("System.Link.TargetParsingPath") as string;
+        return shell.NameSpace("shell:AppsFolder").ParseName(id)?.ExtendedProperty("System.Link.TargetParsingPath") is string path ? Plays(path) : null;
     }
 }

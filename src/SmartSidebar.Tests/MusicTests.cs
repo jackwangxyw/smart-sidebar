@@ -34,14 +34,14 @@ public sealed class MusicTests
     [Fact]
     public void Small_differences_are_rounding_big_ones_are_real()
     {
-        p.Playing = true; p.Position = 50.9;
+        p.Playing = true; now += 5; p.Position = 50.9;
         p.Report(50, 0.2);
         Assert.Equal(50.9, p.Position, 1e-9);
         p.Report(49, 0.5);
         Assert.Equal(50.9, p.Position, 1e-9); // 1.4 s off
         p.Report(90, 1);
         Assert.Equal(91, p.Position, 1e-9); // jumped in Apple Music, and the report is a second old
-        p.Playing = false;
+        p.Playing = false; now += 100;
         p.Report(30, 60);
         Assert.Equal(30, p.Position, 1e-9); // paused: its age means nothing
     }
@@ -102,8 +102,36 @@ public sealed class MusicTests
     {
         p.Position = 45;
         p.SeekTo(65);
-        now += 0.1; p.Refused(); p.Report(45, 60);
+        now += 0.1; p.Refused();
         Assert.Equal(45, p.Position);
+        p.Playing = true; p.SeekTo(100); now += 2; p.Refused(); // it went on playing meanwhile
+        Assert.Equal(47, p.Position);
+    }
+
+    // Many players only say where they are when something happens. What they said before a pause says nothing about after it.
+    [Fact]
+    public void Reports_from_before_a_pause_or_a_new_speed_dont_count()
+    {
+        p.Playing = true; p.Position = 60; now += 20;
+        p.Playing = false;
+        p.Report(60, 20);
+        Assert.Equal(80, p.Position);
+        now += 600; p.Playing = true; now += 1;
+        p.Report(60, 621);
+        Assert.Equal(81, p.Position);
+        p.Rate = 2; now += 1;
+        p.Report(60, 622);
+        Assert.Equal(83, p.Position);
+        p.Report(120, 0.5); // from after it
+        Assert.Equal(121, p.Position);
+    }
+
+    [Theory, InlineData(0.6, 5, 0), InlineData(0.6, -5, 0), InlineData(200, 500, 199), InlineData(200, -5, 0)]
+    public void Jumps_stay_inside_the_song(double length, double to, double expected)
+    {
+        p.Track = p.Track! with { Length = length };
+        p.SeekTo(to);
+        Assert.Equal(expected, p.Position);
     }
 
     [Theory]
@@ -133,6 +161,21 @@ public sealed class MusicTests
         Assert.Null(NowPlaying.Age(default, clock));
         Assert.Null(NowPlaying.Age(DateTimeOffset.FromFileTime(0), clock)); // what Windows gives when there's nothing
     }
+
+    // Two windows of one app have the same id.
+    [Theory]
+    [InlineData("a a", 1, 1)] // the second was paused: stays there
+    [InlineData("a A", 0, 1)]
+    [InlineData("A A", 1, 1)]
+    [InlineData("a a", -1, 0)] // the list is new, only the id is known
+    public void Tells_two_players_of_one_app_apart(string players, int lastAt, int expected) =>
+        Assert.Equal(expected, NowPlaying.Pick([.. players.Split(' ').Select(x => ("a", x == "A"))], "a", "a", lastAt));
+
+    [Theory]
+    [InlineData(@"C:\Program Files\Google\Chrome\Application\chrome_proxy.exe", @"C:\Program Files\Google\Chrome\Application\chrome.exe")] // a website installed as an app
+    [InlineData(@"C:\Edge\msedge_proxy.exe", @"C:\Edge\msedge.exe")]
+    [InlineData(@"C:\Edge\msedge.exe", @"C:\Edge\msedge.exe")]
+    public void The_sound_of_an_installed_website_comes_from_the_browser(string shortcut, string plays) => Assert.Equal(plays, PlayerApp.Plays(shortcut));
 
     [Theory]
     [InlineData(-0.000001, 0)] // a livestream in Chrome

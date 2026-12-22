@@ -9,7 +9,7 @@ sealed record Track(string Title, string Artist, double Length, ImageSource? Cov
 sealed class Player(Func<double> clock)
 {
     const double Rounding = 1.5, SeekTakes = 2; // seconds
-    double position, at, sought = double.MinValue, rate = 1;
+    double position, at, before, sought = double.MinValue, changed = double.MinValue, rate = 1;
     bool playing;
 
     public Track? Track;
@@ -19,7 +19,7 @@ sealed class Player(Func<double> clock)
     public bool Playing
     {
         get => playing;
-        set { double now = Position; playing = value; Position = now; }
+        set { if (value == playing) return; double now = Position; playing = value; Position = now; changed = clock(); }
     }
 
     public bool Seekable => Can.Seek && Track?.Length > 0;
@@ -30,7 +30,7 @@ sealed class Player(Func<double> clock)
     public double Rate
     {
         get => rate;
-        set { double now = Position; rate = value; Position = now; }
+        set { if (value == rate) return; double now = Position; rate = value; Position = now; changed = clock(); }
     }
 
     public double Position
@@ -44,16 +44,27 @@ sealed class Player(Func<double> clock)
     }
 
     /// <summary>Jumps there right away, before the player itself has.</summary>
-    public void SeekTo(double to) { Position = to; sought = clock(); }
+    public void SeekTo(double to)
+    {
+        before = Position;
+        Position = Track?.Length > 0 ? Math.Clamp(to, 0, Math.Max(0, Track.Length - 1)) : to;
+        sought = clock();
+    }
 
-    /// <summary>The player didn't do that jump, so where it says it is counts again.</summary>
-    public void Refused() => sought = double.MinValue;
+    /// <summary>The player didn't do that jump: back to where it was, plus what it played since.</summary>
+    public void Refused()
+    {
+        if (sought == double.MinValue) return; // another song came in the meantime
+        Position = before + Moved(clock() - sought);
+        sought = double.MinValue;
+    }
 
     /// <summary>Where the player says it is. Apple Music only tells whole seconds, so small differences don't count.</summary>
     /// <param name="age">How many seconds ago that was.</param>
     public void Report(double reported, double age)
     {
         if (clock() - sought < SeekTakes || clock() - age < sought) return; // still about the place before the jump
+        if (clock() - age < changed) return; // from before it was paused or changed its speed
         double there = reported + Moved(age);
         if (Math.Abs(there - Position) > Rounding) Position = there;
     }

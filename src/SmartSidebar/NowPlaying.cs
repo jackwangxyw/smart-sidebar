@@ -13,9 +13,10 @@ sealed class NowPlaying
     readonly Player player;
     readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
     GlobalSystemMediaTransportControlsSessionManager? manager;
-    IReadOnlyList<GlobalSystemMediaTransportControlsSession> all = [];
-    GlobalSystemMediaTransportControlsSession? session; // the one it follows
-    string? id; // the app that one belongs to
+    (GlobalSystemMediaTransportControlsSession Session, string Id)[] all = [];
+    GlobalSystemMediaTransportControlsSession? session, next; // the one that's shown and gets the clicks, and the one whose song is still being read
+    string? id; // the app the first one belongs to
+    readonly HashSet<GlobalSystemMediaTransportControlsSession> untitled = []; // there's nothing to show of these
     int reading;
     double? seekTo;
     bool seeking, turning;
@@ -37,13 +38,15 @@ sealed class NowPlaying
     }
 
     /// <summary>Which player to follow: the one that plays, Windows' current one if several do. While nothing plays it stays with the last one.</summary>
+    /// <param name="lastAt">Where the last one is in the list. -1 when only its id is known.</param>
     /// <returns>Its place in the list, -1 when there are none.</returns>
-    public static int Pick(IReadOnlyList<(string Id, bool Playing)> players, string? current, string? last)
+    public static int Pick(IReadOnlyList<(string Id, bool Playing)> players, string? current, string? last, int lastAt = -1)
     {
         var list = players.ToList();
         bool playing = list.Exists(p => p.Playing);
         string?[] order = playing ? [current, last] : [last, current];
-        return order.Select(id => list.FindIndex(p => p.Playing == playing && p.Id == id)).FirstOrDefault(i => i >= 0, list.FindIndex(p => p.Playing == playing));
+        int Find(string? id) => lastAt >= 0 && list[lastAt] == (id, playing) ? lastAt : list.FindIndex(p => p.Playing == playing && p.Id == id);
+        return order.Select(Find).FirstOrDefault(i => i >= 0, list.FindIndex(p => p.Playing == playing));
     }
 
     /// <summary>In seconds. A livestream in Chrome ends just before it starts.</summary>
@@ -53,36 +56,36 @@ sealed class NowPlaying
     void FindSessions()
     {
         if (Ask(manager!.GetSessions) is not { } now) return;
-        foreach (var s in all) { s.MediaPropertiesChanged -= OnTrack; s.PlaybackInfoChanged -= OnPlayback; }
-        all = now;
-        foreach (var s in all) { s.MediaPropertiesChanged += OnTrack; s.PlaybackInfoChanged += OnPlayback; }
-        session = null; // these are new objects, also for the same players
+        foreach (var (s, _) in all) Ask(() => { s.MediaPropertiesChanged -= OnTrack; s.PlaybackInfoChanged -= OnPlayback; return s; });
+        all = [.. now.Select(s => (s, Ask(() => { s.MediaPropertiesChanged += OnTrack; s.PlaybackInfoChanged += OnPlayback; return s.SourceAppUserModelId; })!)).Where(s => s.Item2 != null)];
+        untitled.Clear();
+        next = null;
         Follow();
     }
 
     void Follow()
     {
-        int at = Pick([.. all.Select(s => (s.SourceAppUserModelId, Ask(s.GetPlaybackInfo) is { } i && Plays(i)))], Ask(manager!.GetCurrentSession)?.SourceAppUserModelId, id);
-        var now = at < 0 ? null : all[at];
-        if (now != null && now == session) { ReadPlayback(); return; }
-        (session, id) = (now, now?.SourceAppUserModelId);
-        if (now == null)
+        var titled = all.Where(s => !untitled.Contains(s.Session)).ToArray();
+        string? current = Ask(manager!.GetCurrentSession) is { } c ? Ask(() => c.SourceAppUserModelId) : null;
+        int at = Pick([.. titled.Select(s => (s.Id, Ask(s.Session.GetPlaybackInfo) is { } i && Plays(i)))], current, id, Array.FindIndex(titled, s => s.Session == session));
+        if (at < 0)
         {
+            (session, next, id) = (null, null, null);
             if (player.Track == null) return;
             (player.Track, player.Playing) = (null, false);
             Changed?.Invoke();
-            return;
         }
-        _ = ReadTrack();
+        else if (titled[at].Session == session) { next = null; ReadPlayback(); }
+        else if (titled[at].Session != next) _ = ReadTrack(titled[at].Session, titled[at].Id);
     }
 
     static bool Plays(GlobalSystemMediaTransportControlsSessionPlaybackInfo info) => info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
 
-    void OnTrack(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e)
+    void OnTrack(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e) => dispatcher.BeginInvoke(() =>
     {
-        string from = s.SourceAppUserModelId;
-        dispatcher.BeginInvoke(() => { if (session != null && from == id) _ = ReadTrack(); });
-    }
+        if (untitled.Remove(s)) Follow();
+        else if ((s == session && next == null || s == next) && Array.Find(all, x => x.Session == s) is { Id: { } app }) _ = ReadTrack(s, app);
+    });
     void OnPlayback(GlobalSystemMediaTransportControlsSession s, PlaybackInfoChangedEventArgs e) => dispatcher.BeginInvoke(Follow);
 
     void ReadPlayback()
@@ -96,22 +99,30 @@ sealed class NowPlaying
         ReadPosition();
     }
 
-    async Task ReadTrack()
+    /// <summary>Reads the player's song and then shows that player. Until then the one before it stays, buttons and all.</summary>
+    async Task ReadTrack(GlobalSystemMediaTransportControlsSession from, string app)
     {
         int mine = ++reading;
-        var from = session!;
-        GlobalSystemMediaTransportControlsSessionMediaProperties about;
+        if (from != session) next = from;
+        GlobalSystemMediaTransportControlsSessionMediaProperties? about = null;
+        GlobalSystemMediaTransportControlsSessionTimelineProperties? time = null;
         (System.Windows.Media.ImageSource, System.Windows.Media.Color Accent)? cover = null;
-        try { about = await from.TryGetMediaPropertiesAsync(); }
-        catch (COMException) { return; } // it closed or went on to the next track in the middle of this, and says so with another event
-        try { if (about.Thumbnail != null) cover = await ReadCover(about.Thumbnail); }
-        catch (Exception e) when (e is COMException or IOException) { } // the song matters more than its cover
-        if (mine != reading || from != session) return;
-        if (Ask(from.GetTimelineProperties) is not { } time) return;
-        ReadPlayback(); // only now, or another player's buttons and position show under the old song
-        string artist = AppleMusic.Is(id!) ? AppleMusic.Split(about.Artist).Artist : about.Artist;
-        var track = about.Title.Length == 0 ? null : new Track(about.Title, artist, Length(time.EndTime), cover?.Item1, cover?.Accent ?? Cover.Accent([]));
-        player.Change(track, time.Position.TotalSeconds, Age(time.LastUpdatedTime, DateTimeOffset.Now) ?? 0);
+        try
+        {
+            about = await from.TryGetMediaPropertiesAsync();
+            try { if (about.Thumbnail != null) cover = await ReadCover(about.Thumbnail); }
+            catch (Exception e) when (e is COMException or IOException) { } // the song matters more than its cover
+            time = Ask(from.GetTimelineProperties);
+        }
+        catch (COMException) { } // it closed or went on to the next track in the middle of this, and says so with another event
+        if (mine != reading || from != session && from != next) return;
+        next = null; // if it couldn't be read, the next event tries again
+        if (about == null || time == null) return;
+        if (about.Title.Length == 0) { untitled.Add(from); Follow(); return; }
+        (session, id) = (from, app);
+        ReadPlayback();
+        string artist = AppleMusic.Is(app) ? AppleMusic.Split(about.Artist).Artist : about.Artist;
+        player.Change(new(about.Title, artist, Length(time.EndTime), cover?.Item1, cover?.Accent ?? Cover.Accent([])), time.Position.TotalSeconds, Age(time.LastUpdatedTime, DateTimeOffset.Now) ?? 0);
         Changed?.Invoke();
     }
 
@@ -173,7 +184,7 @@ sealed class NowPlaying
     {
         if (session is not { } s) return;
         bool did = AppleMusic.Is(id!) ? await Task.Run(() => AppleMusic.MoveSlider(to)) : await Did(() => s.TryChangePlaybackPositionAsync((long)(to * TimeSpan.TicksPerSecond)));
-        if (!did) { player.Refused(); ReadPosition(); }
+        if (!did && seekTo == null) { player.Refused(); Changed?.Invoke(); } // a newer jump may still work
     }
 
     /// <summary>Its own volume in the Windows mixer, so only the music gets quieter. Wheel notches add up while one change is under way.</summary>
