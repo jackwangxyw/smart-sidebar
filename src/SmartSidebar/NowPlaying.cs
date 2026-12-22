@@ -75,7 +75,11 @@ sealed class NowPlaying
             (player.Track, player.Playing) = (null, false);
             Changed?.Invoke();
         }
-        else if (titled[at].Session == session) { next = null; ReadPlayback(); }
+        else if (titled[at].Session == session)
+        {
+            if (next != null) { next = null; _ = ReadTrack(session, titled[at].Id); } // its song may have changed while the other one's was being read
+            ReadPlayback();
+        }
         else if (titled[at].Session != next) _ = ReadTrack(titled[at].Session, titled[at].Id);
     }
 
@@ -111,10 +115,10 @@ sealed class NowPlaying
         {
             about = await from.TryGetMediaPropertiesAsync();
             try { if (about.Thumbnail != null) cover = await ReadCover(about.Thumbnail); }
-            catch (Exception e) when (e is COMException or IOException) { } // the song matters more than its cover
+            catch (Exception e) when (Expected(e)) { } // the song matters more than its cover
             time = Ask(from.GetTimelineProperties);
         }
-        catch (COMException) { } // it closed or went on to the next track in the middle of this, and says so with another event
+        catch (Exception e) when (Expected(e)) { } // it closed or went on to the next track in the middle of this, and says so with another event
         if (mine != reading || from != session && from != next) return;
         next = null; // if it couldn't be read, the next event tries again
         if (about == null || time == null) return;
@@ -157,17 +161,20 @@ sealed class NowPlaying
 
     public void Skip(int way) { if (session is { } s) _ = Did(way > 0 ? s.TrySkipNextAsync : s.TrySkipPreviousAsync); }
 
+    /// <summary>What asking a player can end in when it's closing, hangs, or can't read its own file.</summary>
+    public static bool Expected(Exception e) => e is COMException or IOException or UnauthorizedAccessException or ObjectDisposedException or OperationCanceledException;
+
     /// <returns>Null when it's closing or hangs.</returns>
     static T? Ask<T>(Func<T> question) where T : class
     {
         try { return question(); }
-        catch (COMException) { return null; }
+        catch (Exception e) when (Expected(e)) { return null; }
     }
 
     static async Task<bool> Did(Func<Windows.Foundation.IAsyncOperation<bool>> command)
     {
         try { return await command(); }
-        catch (COMException) { return false; } // it's closing or hangs
+        catch (Exception e) when (Expected(e)) { return false; }
     }
 
     /// <summary>While one jump is under way only the newest one waits, so fast scrolling can't pile up.</summary>

@@ -67,7 +67,12 @@ public sealed record Settings(Side Side = Side.Right, double Up = 0.5, string? M
         return new();
     }
 
-    public void Save(string path) => Write(path, JsonSerializer.Serialize(this, Json));
+    /// <returns>False when the file can't be replaced, for example while another program has it open.</returns>
+    public bool Save(string path)
+    {
+        try { Write(path, JsonSerializer.Serialize(this, Json)); return true; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
 
     // Written next to the real file and swapped in, so a crash halfway can't damage it.
     public static void Write(string path, string text)

@@ -21,7 +21,7 @@ sealed class App : Application
     readonly CancellationTokenSource quitting = new();
     FileSystemWatcher? limitsWatcher;
     Limits? claude, codex;
-    bool claudeRuns, codexRuns, looking, measuring;
+    bool claudeRuns, codexRuns, looking, measuring, unsaved;
     readonly Waiting waiting = new(Native.IsWindow, Native.Runs, Seconds);
     readonly DispatcherTimer attention = new(); // runs while Claude is waiting
     readonly DispatcherTimer comeback = new() { Interval = TimeSpan.FromSeconds(3) }; // runs while Claude or Codex is pinned but not running
@@ -99,7 +99,14 @@ sealed class App : Application
         base.OnExit(e);
     }
 
-    void Save() { save.Stop(); bar.Settings.Save(settingsPath); }
+    // When it doesn't work, the timer keeps going and tries again.
+    void Save()
+    {
+        bool saved = bar.Settings.Save(settingsPath);
+        if (saved) save.Stop();
+        if (saved == unsaved) bar.View.Settings.Notice = saved ? "" : "Can't save the settings";
+        unsaved = !saved;
+    }
 
     // Only while the sidebar is open, or a pinned bubble needs it.
     int seconds;

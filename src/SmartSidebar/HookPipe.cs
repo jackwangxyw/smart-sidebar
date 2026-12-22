@@ -10,7 +10,7 @@ namespace SmartSidebar;
 /// <summary>Where Claude Code's hook (this program with --hook) reports to the sidebar that's running. A pipe, so nothing is left lying around when the sidebar isn't running.</summary>
 static class HookPipe
 {
-    public const string Name = "SmartSidebar";
+    public static readonly string Name = "SmartSidebar " + Environment.UserName; // pipes are shared by everybody who is signed in on this PC
     const int Most = 64 * 1024; // bytes. Real messages are a few hundred.
 
     /// <param name="input">What Claude Code tells its hooks.</param>

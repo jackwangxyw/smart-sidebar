@@ -173,6 +173,20 @@ public sealed class MusicTests
         Assert.Null(NowPlaying.Age(DateTimeOffset.FromFileTime(0), clock)); // what Windows gives when there's nothing
     }
 
+    // What asking a player that's closing, hangs or has a broken file can end in.
+    [Theory]
+    [InlineData(0x800706BA)] // its process is gone
+    [InlineData(0x80010108)]
+    [InlineData(0x80070015)]
+    [InlineData(0x80070002)] // file not found
+    [InlineData(0x80070005)] // access denied
+    [InlineData(0x80000013)] // closed
+    [InlineData(0x800704C7)] // canceled
+    public void A_player_that_fails_is_expected(uint error) => Assert.True(NowPlaying.Expected(WinRT.ExceptionHelpers.GetExceptionForHR((int)error)));
+
+    [Fact]
+    public void A_mistake_of_ours_isnt() => Assert.False(NowPlaying.Expected(new NullReferenceException()));
+
     // Two windows of one app have the same id.
     [Theory]
     [InlineData("a a", 1, 1)] // the second was paused: stays there

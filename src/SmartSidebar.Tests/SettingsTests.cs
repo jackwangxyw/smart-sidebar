@@ -31,6 +31,17 @@ public sealed class SettingsTests : IDisposable
         Assert.Equal([FilePath], Directory.GetFiles(Path.GetDirectoryName(FilePath)!)); // no temporary file left
     }
 
+    [Fact]
+    public void Says_so_when_another_program_has_the_file_open()
+    {
+        var s = new Settings(Up: 0.25);
+        Assert.True(s.Save(FilePath));
+        using (File.OpenRead(FilePath)) Assert.False((s with { Up = 0.75 }).Save(FilePath));
+        Assert.Equal(s, Settings.Load(FilePath, out _)); // still the old one, whole
+        Assert.True((s with { Up = 0.75 }).Save(FilePath));
+        Assert.Equal(0.75, Settings.Load(FilePath, out _).Up);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("null")]
