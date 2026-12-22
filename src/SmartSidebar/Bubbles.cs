@@ -148,12 +148,20 @@ sealed class MusicPanel : Panel
         (song.Opacity, by.Opacity) = (swap, swap);
         (song.Width, by.Width) = wide ? (236, 236) : (column, column);
         song.FontSize = wide ? 15 : 13.5;
-        if (wide) { song.At(20, 271); by.At(20, 291); controls.At(84, 352); } else { song.At(91, 15); by.At(91, 33); controls.At(84, 50); }
-        controls.Width = wide ? 108 : column + 14;
-        previous.At(0, 0); play.At((controls.Width - 32) / 2, 0); next.At(controls.Width - 32, 0);
+        if (wide) { song.At(20, 271); by.At(20, 291); controls.At(48, 348); } else { song.At(91, 15); by.At(91, 33); controls.At(84, 50); }
+        controls.Width = wide ? 180 : column + 14;
+        double side = wide ? 42 : 32, middle = wide ? 46 : 32, down = (middle - side) / 2;
+        Fit(previous, side, wide ? 29 : 18); Fit(play, middle, wide ? 34 : 18); Fit(next, side, wide ? 29 : 18);
+        previous.At(0, down); play.At((controls.Width - middle) / 2, 0); next.At(controls.Width - side, down);
         progress.Opacity = wide ? swap : 0;
         progress.IsHitTestVisible = wide;
         controls.Opacity = Scrubbing && !wide ? 0 : swap;
+    }
+
+    static void Fit(Tap button, double size, double icon)
+    {
+        button.Size(size, size).CornerRadius = new(size / 2);
+        ((Icon)button.Child).Size(icon, icon);
     }
 
     static double Now => Environment.TickCount64 / 1000.0;

@@ -78,7 +78,8 @@ svg.i .solid{fill:currentColor;stroke:none}
 .prog{left:20px;top:312px;width:236px;opacity:0;pointer-events:none;color:var(--dim);font-size:11.5px;font-variant-numeric:tabular-nums;display:grid;grid-template-columns:1fr auto;row-gap:4px}
 .line{grid-column:1/-1;height:14px;display:grid;align-items:center;cursor:pointer}.line .meter{transition:height .2s;border-radius:4px}.line:hover .meter,.scrubbing .line .meter{height:8px}
 .big-music .song{left:20px;top:271px;width:236px;font-size:15px}.big-music .by{left:20px;top:291px;width:236px}
-.big-music .prog{opacity:var(--swap,1);top:314px;pointer-events:auto}.big-music .ctl{left:84px;top:352px;width:108px}
+.big-music .prog{opacity:var(--swap,1);top:314px;pointer-events:auto}.big-music .ctl{left:48px;top:348px;width:180px;align-items:center}
+.big-music .ctl button{width:42px;height:42px}.big-music .ctl button:nth-child(2){width:46px;height:46px}.big-music .ctl svg{width:29px;height:29px}.big-music .ctl button:nth-child(2) svg{width:34px;height:34px}
 .scrubbing:not(.big-music) .ctl{opacity:0;pointer-events:none}.scrubbing:not(.big-music) .scrub{opacity:1}
 
 /* shelf */
