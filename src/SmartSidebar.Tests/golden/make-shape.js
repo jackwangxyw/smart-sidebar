@@ -31,7 +31,7 @@ for (let i = 0; i < 60; i++) {
 const shapes = [];
 for (const [name, rects] of Object.entries(cases))
   for (const [corner, notch] of [[36, 36], [36, 34], [50, 50]])
-    shapes.push({ name, rects, corner, notch, width: 400, d: outline(profile(rects), corner, corner, notch, u => 400 - u) });
+    shapes.push({ name, rects, corner, notch, width: 400, d: outline(profile(rects), corner, notch, u => 400 - u) });
 
 const springs = [[340, 0.784], [500, 0.7], [160, 1], [800, 0.28]].map(([k, z]) => {
   const s = new Spring(10); s.t = 250; s.v = -40;

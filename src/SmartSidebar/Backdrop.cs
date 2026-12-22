@@ -9,13 +9,14 @@ static class Backdrop
     /// <param name="on">Whether the line is there now.</param>
     public static bool Line(double light, bool on) => light < (on ? Bright : Dark);
 
-    /// <summary>How light these pixels are to the eye, on average.</summary>
+    /// <summary>How light these pixels are to the eye. 70% are at most this light, so text and icons on a dark page don't count.</summary>
     /// <param name="pixels">Blue, green, red and a spare byte each.</param>
     public static double Light(byte[] pixels)
     {
-        double sum = 0;
-        for (int i = 0; i + 3 < pixels.Length; i += 4) sum += 0.0722 * Linear[pixels[i]] + 0.7152 * Linear[pixels[i + 1]] + 0.2126 * Linear[pixels[i + 2]];
-        return sum / Math.Max(1, pixels.Length / 4);
+        var each = new double[pixels.Length / 4];
+        for (int i = 0; i < each.Length; i++) each[i] = 0.0722 * Linear[pixels[i * 4]] + 0.7152 * Linear[pixels[i * 4 + 1]] + 0.2126 * Linear[pixels[i * 4 + 2]];
+        Array.Sort(each);
+        return each[(int)(each.Length * 0.7)];
     }
 
     static readonly double[] Linear = [.. Enumerable.Range(0, 256).Select(v => v / 255.0).Select(c => c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4))];

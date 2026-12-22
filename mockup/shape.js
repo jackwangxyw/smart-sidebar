@@ -36,7 +36,7 @@ function profile(rects) {
 // An end that sticks out less than the curve melts into the round corner it would have without it,
 // or that corner would pop.
 // The very last fillet is a true quarter circle of radius `notch`, because the gear nests in it.
-function outline(runs, corner, fillet, notch, toX) {
+function outline(runs, corner, notch, toX) {
   let d = '';
   const at = ([u, v]) => `${toX(u).toFixed(2)} ${v.toFixed(2)}`;
   runs.forEach((run, n) => {
@@ -52,7 +52,7 @@ function outline(runs, corner, fillet, notch, toX) {
         const without = corners(run.slice(1), true, bottom);
         return mix([...thirds(without.slice(0, 4)), ...without.slice(4)], corners(run, false, bottom), (first.b - first.a) / corner);
       }
-      return rounded(run, corner, fillet, n + 1 < runs.length ? fillet : notch, notch, before, after);
+      return rounded(run, corner, notch, before, after);
     };
     const c = corners(run, true, true);
     d += `M${at(c[0])}`;
@@ -79,14 +79,14 @@ function cut(c, t) {
   return [[c[0], a, e, middle], [middle, f, d, c[3]]];
 }
 
-function rounded(run, corner, fillet, tail, notch, before, after) {
+function rounded(run, corner, notch, before, after) {
   const SOFT = 0.6, CIRCLE = 0.5523; // higher than a circle is closer to a squircle
-  const top = run[0].a, bottom = run[run.length - 1].b;
-  const p = [[0, top - Math.min(fillet, (top - before) / 2)], [0, top]];
+  const top = run[0].a, bottom = run[run.length - 1].b, tail = after === Infinity ? notch : corner;
+  const p = [[0, top - Math.min(corner, (top - before) / 2)], [0, top]];
   run.forEach(s => p.push([s.w, s.a], [s.w, s.b]));
   p.push([0, bottom], [0, bottom + Math.min(tail, (after - bottom) / 2)]);
 
-  const size = p.map((q, i) => i === 1 ? fillet : i === p.length - 2 ? tail : corner);
+  const size = p.map((q, i) => i === p.length - 2 ? tail : corner);
   const vArm = i => { // how far corner i reaches along its vertical side
     const j = Math.abs(p[i - 1][0] - p[i][0]) < 1e-6 ? i - 1 : i + 1, l = Math.abs(p[j][1] - p[i][1]);
     return j === 0 || j === p.length - 1 ? l : Math.min(size[i], l / 2);

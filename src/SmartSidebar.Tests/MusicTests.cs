@@ -218,11 +218,7 @@ public sealed class MusicTests
     [InlineData("", "", "")]
     public void Splits_the_album_off_the_artist(string both, string artist, string album) => Assert.Equal((artist, album), AppleMusic.Split(both));
 
-    static Color Accent(params (int Hex, int Count)[] colors)
-    {
-        var pixels = colors.SelectMany(c => Enumerable.Repeat(new byte[] { (byte)c.Hex, (byte)(c.Hex >> 8), (byte)(c.Hex >> 16), 255 }, c.Count)).SelectMany(b => b).ToArray();
-        return Cover.Accent(pixels);
-    }
+    static Color Accent(params (int Hex, int Count)[] colors) => Cover.Accent(BackdropTests.Pixels(colors));
     static double Light(Color c) => (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255;
 
     [Fact]

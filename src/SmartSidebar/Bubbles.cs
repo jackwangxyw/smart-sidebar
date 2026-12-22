@@ -101,7 +101,7 @@ sealed class MusicPanel : Panel
     static Tap Button(string icon, string name, Action click) => Button(new Icon(icon, 18), name, click);
     static Tap Button(Icon icon, string name, Action click)
     {
-        var b = new Tap(icon, Colors.Transparent, Color.FromArgb(0x1c, 255, 255, 255), 0.84) { CornerRadius = new(16) }.Size(32, 32).Named(name);
+        var b = new Tap(icon, Colors.Transparent, Color.FromArgb(0x1c, 255, 255, 255), 0.84).Named(name); // Lay sizes it
         b.Click += click;
         return b;
     }
@@ -150,8 +150,8 @@ sealed class MusicPanel : Panel
         song.FontSize = wide ? 15 : 13.5;
         if (wide) { song.At(20, 271); by.At(20, 291); controls.At(48, 348); } else { song.At(91, 15); by.At(91, 33); controls.At(84, 50); }
         controls.Width = wide ? 180 : column + 14;
-        double side = wide ? 42 : 32, middle = wide ? 46 : 32, down = (middle - side) / 2;
-        Fit(previous, side, wide ? 29 : 18); Fit(play, middle, wide ? 34 : 18); Fit(next, side, wide ? 29 : 18);
+        double side = wide ? 42 : 32, middle = wide ? 46 : 32, down = (middle - side) / 2, icon = wide ? 29 : 18;
+        Fit(previous, side, icon); Fit(play, middle, wide ? 34 : 18); Fit(next, side, icon);
         previous.At(0, down); play.At((controls.Width - middle) / 2, 0); next.At(controls.Width - side, down);
         progress.Opacity = wide ? swap : 0;
         progress.IsHitTestVisible = wide;

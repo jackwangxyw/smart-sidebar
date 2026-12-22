@@ -35,7 +35,7 @@ public class ShapeTests
     {
         var c = Data.Shapes[i];
         var path = new Recorder();
-        Shape.Outline(Shape.Profile([.. c.Rects.Select(r => new Span(r.A, r.B, r.W))]), c.Corner, c.Corner, c.Notch, u => c.Width - u, path);
+        Shape.Outline(Shape.Profile([.. c.Rects.Select(r => new Span(r.A, r.B, r.W))]), c.Corner, c.Notch, u => c.Width - u, path);
         AssertSamePath(c.D, path.D.ToString(), c.Name);
     }
 
@@ -76,7 +76,7 @@ public class ShapeTests
         Points At(double past)
         {
             var path = new Points();
-            Shape.Outline(Shape.Profile([new(300 - (above ? past : -50), 700 + (below ? past : -50), bar), new(300, 700, bubble)]), 36, 36, 36, u => u, path);
+            Shape.Outline(Shape.Profile([new(300 - (above ? past : -50), 700 + (below ? past : -50), bar), new(300, 700, bubble)]), 36, 36, u => u, path);
             return path;
         }
         var before = At(0);

@@ -211,7 +211,7 @@ public sealed class Motion
     public void Outline(Func<double, double> toX, IPath path)
     {
         double notch = Round.X + (GearU - Round.X) * Math.Clamp(GearCurve.X, 0, 1);
-        Shape.Outline(Shape.Profile([.. Body()]), Round.X, Round.X, notch, toX, path);
+        Shape.Outline(Shape.Profile([.. Body()]), Round.X, notch, toX, path);
     }
 
     /// <summary>The rects the outline is drawn around.</summary>

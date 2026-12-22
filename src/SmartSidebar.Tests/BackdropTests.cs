@@ -4,7 +4,7 @@ namespace SmartSidebar.Tests;
 
 public class BackdropTests
 {
-    static byte[] Pixels(params (int Hex, int Count)[] colors) =>
+    internal static byte[] Pixels(params (int Hex, int Count)[] colors) =>
         [.. colors.SelectMany(c => Enumerable.Repeat(new[] { (byte)c.Hex, (byte)(c.Hex >> 8), (byte)(c.Hex >> 16), (byte)255 }, c.Count)).SelectMany(p => p)];
 
     [Theory]
@@ -37,6 +37,18 @@ public class BackdropTests
         Assert.Equal(0, Backdrop.Light(Pixels((0, 3))), 6);
         Assert.Equal(1, Backdrop.Light(Pixels((0xffffff, 3))), 6);
         Assert.Equal(0.2126, Backdrop.Light(Pixels((0xff0000, 3))), 4); // red, not blue: Windows gives blue first
+    }
+
+    [Theory]
+    [InlineData(0x313338, 0xdbdee1, 10)] // Discord
+    [InlineData(0x2b2b2b, 0xffffff, 10)]
+    [InlineData(0x0d1117, 0xe6edf3, 25)]
+    [InlineData(0x1e1e1e, 0xd4d4d4, 25)]
+    public void Text_beside_the_bar_doesnt_count(int page, int text, int percent)
+    {
+        double light = Backdrop.Light(Pixels((page, 100 - percent), (text, percent)));
+        Assert.True(Backdrop.Line(light, false));
+        Assert.False(Backdrop.Line(Backdrop.Light(Pixels((text, 100 - percent), (page, percent))), true)); // dark text on a light page
     }
 
     [Fact]

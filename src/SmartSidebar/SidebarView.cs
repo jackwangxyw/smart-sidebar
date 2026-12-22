@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Shapes;
 
 namespace SmartSidebar;
 
@@ -93,8 +94,8 @@ sealed class SidebarView : Canvas
     public event Action? GearClicked;
     /// <summary>What's behind it is so dark that it needs a line around it.</summary>
     public bool OnDark;
-    double line; // how much of the line shows, 0 to 1
     readonly SolidColorBrush rim = new(Colors.White) { Opacity = 0 };
+    readonly Pen line;
 
     public SidebarView(Player player, Countdown timer)
     {
@@ -104,13 +105,14 @@ sealed class SidebarView : Canvas
         TextOptions.SetTextRenderingMode(this, TextRenderingMode.Grayscale);
         TextOptions.SetTextHintingMode(this, TextHintingMode.Animated); // no snapping to whole pixels while it moves
 
-        var icon = new Icon("gear", 23) { RenderTransformOrigin = new(0.5, 0.5), RenderTransform = gearTurn };
-        gear = new Tap(icon, Colors.Black, Colors.Black, 1)
+        line = new(rim, 1);
+        var icon = new Icon("gear", 23) { RenderTransformOrigin = new(0.5, 0.5), RenderTransform = gearTurn, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var disc = new Ellipse { Fill = Brushes.Black, Stroke = rim, StrokeThickness = 1, Margin = new(-0.5) }; // the line is centered on the edge, like the body's
+        gear = new Tap(new Grid { Width = 50, Height = 50, Children = { disc, icon } }, pressed: 1)
         {
             Width = 50, Height = 50, CornerRadius = new(25), RenderTransformOrigin = new(0.5, 0.5), Visibility = Visibility.Hidden,
             RenderTransform = new TransformGroup { Children = { gearScale, gearMove } },
         }.Named("Settings");
-        gear.BorderBrush = rim;
         gear.MouseEnter += (_, _) => Ui.Animate(gearTurn, RotateTransform.AngleProperty, 60, 0.5, Ui.Pop);
         gear.MouseLeave += (_, _) => Ui.Animate(gearTurn, RotateTransform.AngleProperty, 0, 0.5, Ui.Pop);
         gear.Click += () => GearClicked?.Invoke();
@@ -126,11 +128,10 @@ sealed class SidebarView : Canvas
     {
         const double width = Motion.Reach;
         bool right = side == Side.Right, fading = false;
-        line = OnDark ? Math.Min(1, line + seconds / 0.3) : Math.Max(0, line - seconds / 0.3);
-        if (rim.Opacity != line * 0.28) rim.Opacity = line * 0.28;
-        gear.BorderThickness = new(line > 0 ? 1 : 0); // a border takes its width off the black, so none while it doesn't show
-        fading |= line != (OnDark ? 1 : 0);
-        contents.Clip = body.Draw(m, u => right ? width - u : u, line > 0 ? rim : null);
+        const double full = 0.28;
+        rim.Opacity = Math.Clamp(rim.Opacity + (OnDark ? seconds : -seconds) / 0.3 * full, 0, full);
+        fading |= rim.Opacity != (OnDark ? full : 0);
+        contents.Clip = body.Draw(m, u => right ? width - u : u, rim.Opacity > 0 ? line : null);
 
         double edge = m.ContentEdge;
         Music.Grow(Math.Clamp(Math.Min(m.Grow.X, (m.BubbleBottom.X - m.BubbleTop.X - 94) / 308), 0, 1)); // so the cover can't outgrow the bubble
@@ -163,13 +164,13 @@ sealed class SidebarView : Canvas
         protected override int VisualChildrenCount => 1;
         protected override Visual GetVisualChild(int index) => visual;
 
-        public Geometry Draw(Motion m, Func<double, double> toX, Brush? rim)
+        public Geometry Draw(Motion m, Func<double, double> toX, Pen? line)
         {
             var shape = new StreamGeometry();
             using (var context = shape.Open()) m.Outline(toX, new PathWriter(context));
             shape.Freeze();
             using var dc = visual.RenderOpen();
-            dc.DrawGeometry(Brushes.Black, rim == null ? null : new Pen(rim, 1), shape);
+            dc.DrawGeometry(Brushes.Black, line, shape);
             var p = m.Pill();
             if (p.TrackOpacity <= 0) return shape;
             double x = toX(p.U) - p.Thick / 2, r = p.Thick / 2;

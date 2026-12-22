@@ -67,7 +67,7 @@ public static class Shape
     /// the round corner it would have without it, or that corner would pop. The very last fillet is a true
     /// quarter circle of radius <paramref name="notch"/>, because the gear nests in it.
     /// </summary>
-    public static void Outline(List<List<Span>> runs, double corner, double fillet, double notch, Func<double, double> toX, IPath path)
+    public static void Outline(List<List<Span>> runs, double corner, double notch, Func<double, double> toX, IPath path)
     {
         for (int n = 0; n < runs.Count; n++)
         {
@@ -95,7 +95,7 @@ public static class Shape
                     var without = Corners(run[1..], true, bottom);
                     return Mix([.. Thirds(without[..4]), .. without[4..]], Corners(run, false, bottom), above / corner);
                 }
-                return Rounded(run, corner, fillet, n + 1 == runs.Count ? notch : fillet, notch, before, after);
+                return Rounded(run, corner, notch, before, after);
             }
         }
     }
@@ -103,8 +103,10 @@ public static class Shape
     static (double U, double V)[] Mix((double U, double V)[] a, (double U, double V)[] b, double part)
     {
         double s = part * part * (3 - 2 * part);
-        return [.. a.Zip(b, (p, q) => (p.U + (q.U - p.U) * s, p.V + (q.V - p.V) * s))];
+        return [.. a.Zip(b, (p, q) => Between(p, q, s))];
     }
+
+    static (double U, double V) Between((double U, double V) p, (double U, double V) q, double t) => (p.U + (q.U - p.U) * t, p.V + (q.V - p.V) * t);
 
     // The same curve in three pieces.
     static (double U, double V)[] Thirds((double U, double V)[] c)
@@ -116,24 +118,23 @@ public static class Shape
 
     static ((double U, double V)[], (double U, double V)[]) Cut((double U, double V)[] c, double t)
     {
-        (double U, double V) At((double U, double V) p, (double U, double V) q) => (p.U + (q.U - p.U) * t, p.V + (q.V - p.V) * t);
-        var (a, b, d) = (At(c[0], c[1]), At(c[1], c[2]), At(c[2], c[3]));
-        var (e, f) = (At(a, b), At(b, d));
-        var middle = At(e, f);
+        var (a, b, d) = (Between(c[0], c[1], t), Between(c[1], c[2], t), Between(c[2], c[3], t));
+        var (e, f) = (Between(a, b, t), Between(b, d, t));
+        var middle = Between(e, f, t);
         return ([c[0], a, e, middle], [middle, f, d, c[3]]);
     }
 
-    static (double U, double V)[] Rounded(List<Span> run, double corner, double fillet, double tail, double notch, double before, double after)
+    static (double U, double V)[] Rounded(List<Span> run, double corner, double notch, double before, double after)
     {
-        double top = run[0].A, bottom = run[^1].B;
+        double top = run[0].A, bottom = run[^1].B, tail = double.IsPositiveInfinity(after) ? notch : corner;
         var p = new (double U, double V)[run.Count * 2 + 4];
-        p[0] = (0, top - Math.Min(fillet, (top - before) / 2));
+        p[0] = (0, top - Math.Min(corner, (top - before) / 2));
         p[1] = (0, top);
         for (int i = 0; i < run.Count; i++) { p[2 + i * 2] = (run[i].W, run[i].A); p[3 + i * 2] = (run[i].W, run[i].B); }
         p[^2] = (0, bottom);
         p[^1] = (0, bottom + Math.Min(tail, (after - bottom) / 2));
 
-        double Size(int i) => i == 1 ? fillet : i == p.Length - 2 ? tail : corner;
+        double Size(int i) => i == p.Length - 2 ? tail : corner;
         double VerticalReach(int i) // how far corner i reaches along its vertical side
         {
             int j = Math.Abs(p[i - 1].U - p[i].U) < 1e-6 ? i - 1 : i + 1;

@@ -453,7 +453,7 @@ function draw(now) {
   const rects = [{ a: s0.x + pinch + (b0.x - s0.x) * tuck, b: s1.x - pinch + (b1.x - s1.x) * tuck, w: sw.x + hop }];
   if (bw.x > sw.x + .5) rects.push({ a: b0.x, b: b1.x, w: bw.x + push });
   if (st.gulp >= 0 && !st.open) { const at = s0.x + 24 + (s1.x - s0.x - 48) * st.gulp; rects.push({ a: at - 22, b: at + 22, w: sw.x + 12 * Math.sin(Math.PI * st.gulp) }); }
-  const d = outline(profile(rects), round.x, round.x, round.x + (GEAR_U - round.x) * clamp(gs.x, 0, 1), toX);
+  const d = outline(profile(rects), round.x, round.x + (GEAR_U - round.x) * clamp(gs.x, 0, 1), toX);
   bodyP.setAttribute('d', d); clipP.setAttribute('d', d); content.style.clipPath = d ? `path('${d}')` : 'inset(50%)';
 
   // color on the idle bar
