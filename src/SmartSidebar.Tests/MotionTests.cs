@@ -249,9 +249,7 @@ public class MotionTests
         Assert.InRange(waited, 13, 17);
         Assert.Equal(Alert.Done, m.Showing);
         Assert.True(m.Pill().DrainLength < m.Pill().Length); // and starts its fill over, since nobody saw it
-        Run(m, 2, null);
-        Assert.Equal(m.Pill().Length, m.Pill().DrainLength);
-        Assert.True(m.Settled);
+        Assert.Equal(m.Pill().Top, m.Pill().DrainTop);
     }
 
     [Fact]
@@ -446,6 +444,36 @@ public class MotionTests
         Assert.Null(m.NextFrame);
         m.Carrying = true;
         Assert.Equal(TimeSpan.Zero, m.NextFrame);
+    }
+
+    // Done keeps filling from the top and running out at the bottom until somebody looks, so something always moves.
+    [Fact]
+    public void Done_keeps_filling_and_running_out()
+    {
+        var m = Start();
+        m.Raise(Alert.Done);
+        Run(m, 2, null); // the bar is wide by now
+        var full = 0; var empty = 0; double still = 0, longest = 0;
+        var before = m.Pill();
+        for (int i = 0; i < 60 * 60; i++)
+        {
+            Run(m, 1 / 60.0, null);
+            var p = m.Pill();
+            Assert.True(p.DrainTop >= p.Top - 1e-9 && p.DrainTop + p.DrainLength <= p.Top + p.Length + 1e-9, $"sticks out at {i}: {p}");
+            if (p.DrainOpacity > 0.9 && before.DrainOpacity > 0.9) Assert.True(Math.Abs(p.DrainTop - before.DrainTop) < 8, $"jumps at {i}: {before} {p}"); // it goes back to the top unseen
+            if (p.DrainLength > p.Length * 0.97 && before.DrainLength <= before.Length * 0.97) full++;
+            if (p.DrainOpacity < 0.05 && before.DrainOpacity >= 0.05) empty++;
+            still = Math.Abs(p.DrainTop - before.DrainTop) + Math.Abs(p.DrainLength - before.DrainLength) < 0.05 ? still + 1 / 60.0 : 0;
+            longest = Math.Max(longest, still);
+            before = p;
+        }
+        Assert.InRange(full, 38, 42); // every 1.5 s, for a minute
+        Assert.InRange(empty, 38, 42);
+        Assert.InRange(longest, 0, 0.2);
+        Assert.Equal(TimeSpan.FromMilliseconds(16), m.NextFrame);
+        m.ClearClaude();
+        Run(m, 3, null);
+        Assert.Null(m.NextFrame);
     }
 
     [Fact]

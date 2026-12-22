@@ -66,6 +66,7 @@ static class Native
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32FirstW(nint snapshot, ref ProcessEntry entry);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32NextW(nint snapshot, ref ProcessEntry entry);
     [DllImport("kernel32.dll")] static extern nint OpenProcess(uint access, bool inherit, int process);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetPackageFamilyName(nint process, ref int length, char[] name);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageNameW(nint process, uint flags, char[] path, ref int length);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(nint handle);
 
@@ -125,6 +126,17 @@ static class Native
         bool got = QueryFullProcessImageNameW(handle, 0, path, ref length);
         CloseHandle(handle);
         return got ? new(path, 0, length) : null;
+    }
+
+    /// <summary>The package a process was installed with from the Store, null when it wasn't.</summary>
+    public static string? FamilyOf(int process)
+    {
+        nint handle = OpenProcess(0x1000, false, process);
+        if (handle == 0) return null;
+        var name = new char[256]; int length = name.Length;
+        int error = GetPackageFamilyName(handle, ref length, name);
+        CloseHandle(handle);
+        return error == 0 ? new(name, 0, length - 1) : null; // without the zero at the end
     }
 
     /// <summary>Windows with a title from front to back, on all virtual desktops.</summary>

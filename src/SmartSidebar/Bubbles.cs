@@ -71,7 +71,7 @@ sealed class MusicPanel : Panel
     /// <summary>Wheel notches, when the wheel is for the volume.</summary>
     public event Action<double>? Volume;
     public MusicWheel WheelDoes;
-    double? volume; // Apple Music's, as last seen
+    double? volume; // the player's, as last seen
 
     public MusicPanel(Player player)
     {
@@ -120,10 +120,14 @@ sealed class MusicPanel : Panel
         column = t == null ? 100 : Math.Clamp(Math.Max(Ui.Width(t.Title, 13.5, Ui.Medium), Ui.Width(t.Artist, 11.5, Ui.Regular)), 100, 170); // the small bubble is as wide as its text
         playIcon.Shown = player.Playing ? "pause" : "play";
         scrub.Width = column;
+        lineHit.IsHitTestVisible = player.Can.Seek;
+        Dim(previous, player.Can.Previous); Dim(next, player.Can.Next);
         Lay();
         ShowPosition();
         Turned();
     }
+
+    static void Dim(Tap button, bool works) => (button.Opacity, button.IsHitTestVisible) = (works ? 1 : 0.3, works);
 
     /// <summary>How big it really is right now: 0 small, 1 big.</summary>
     public void Grow(double m)
@@ -181,7 +185,7 @@ sealed class MusicPanel : Panel
 
     void JumpTo(double seconds)
     {
-        if (player.Track is not { Length: > 0 } t) return;
+        if (!player.Can.Seek || player.Track is not { Length: > 0 } t) return;
         player.SeekTo(Math.Clamp(seconds, 0, t.Length - 1));
         ShowPosition();
         Seek?.Invoke(player.Position);
@@ -189,7 +193,7 @@ sealed class MusicPanel : Panel
 
     public void Wheel(double notches)
     {
-        if (WheelDoes == MusicWheel.Scrub && player.Track is not { Length: > 0 }) return; // the volume works on radio too
+        if (WheelDoes == MusicWheel.Scrub && !(player.Can.Seek && player.Track?.Length > 0)) return; // the volume works on radio too
         if (!Scrubbing) volume = null; // it may have been changed elsewhere since: wait for a fresh reading
         scrubUntil = Now + 0.9;
         if (WheelDoes == MusicWheel.Volume) Volume?.Invoke(notches);
@@ -197,7 +201,7 @@ sealed class MusicPanel : Panel
         Turned();
     }
 
-    /// <summary>Apple Music's volume after a turn of the wheel, 0 to 1. Null when it couldn't be changed.</summary>
+    /// <summary>The player's volume after a turn of the wheel, 0 to 1. Null when it couldn't be changed.</summary>
     public void ShowVolume(double? to) { volume = to; ShowPosition(); }
 }
 

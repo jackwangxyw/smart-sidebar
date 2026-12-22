@@ -196,9 +196,10 @@ public sealed class Motion
         {
             bool rings = ringTime != null, moving = enterTime != null || leaveTime != null || eatTime != null || rings && !hidden || gulp >= 0 || Carrying || Hold || full
                 || springs.Any(s => Math.Abs(s.Target - s.X) >= 0.01 || Math.Abs(s.V) >= 0.01);
-            if (moving || Showing == Alert.Done && !(now - claudeTime > 1)) return TimeSpan.Zero;
+            if (moving) return TimeSpan.Zero;
             if (hidden && rings) return TimeSpan.FromMilliseconds(33); // only the chime
             if (Open || hidden) return null;
+            if (Showing == Alert.Done) return TimeSpan.FromMilliseconds(16);
             return Showing is Alert.Ask or Alert.High or Alert.Out ? TimeSpan.FromMilliseconds(33) : null; // only a slow flash
         }
     }
@@ -227,7 +228,7 @@ public sealed class Motion
         return rects;
     }
 
-    // The timer drains to the bottom, done fills from the top, the rest flash.
+    // The timer drains to the bottom, done keeps filling from the top and running out at the bottom, the rest flash.
     public Pill Pill()
     {
         double closed = (1 - Math.Clamp((StripW.X - 20) / 22, 0, 1)) * Math.Clamp(1 - SettingsFade.X * 1.6, 0, 1);
@@ -237,7 +238,13 @@ public sealed class Motion
         double length = all, at = top, lit = 1, t = now - (claudeTime ?? now);
         switch (Showing)
         {
-            case Alert.Done: length = all * (1 - Math.Pow(1 - Math.Clamp((t - 0.12) / 0.6, 0, 1), 3)); break;
+            case Alert.Done: 
+                double round = Math.Max(0, t - 0.12) % 1.5, end = Math.Clamp((round - 0.6) / 0.8, 0, 1);
+                double from = all * end * end * (3 - 2 * end);
+                length = all * (1 - Math.Pow(1 - Math.Clamp(round / 0.7, 0, 1), 3)) - from;
+                at = Math.Min(top + from, bottom - Math.Max(thick, length));
+                lit = Math.Clamp(length / thick, 0, 1); // it can't get shorter than a dot, so the dot fades
+                break;
             case Alert.Ask: lit = 0.25 + 0.75 * (0.5 - 0.5 * Math.Cos(t * 4.4)); break;
             case Alert.High or Alert.Out: lit = 0.15 + 0.85 * (0.5 - 0.5 * Math.Cos(t * 2.1)); break; // slow, 3 s a flash
             case Alert.None: length = all * TimerLeft; at = bottom - Math.Max(thick, length); break;

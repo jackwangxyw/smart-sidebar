@@ -81,6 +81,65 @@ public sealed class MusicTests
         Assert.Equal(11.5, p.Position);
     }
 
+    // A podcast or a video at 1.5x: the player only says where it is now and then, and it's further each time.
+    [Fact]
+    public void Runs_at_the_speed_it_plays()
+    {
+        p.Playing = true; p.Position = 10; p.Rate = 1.5; now += 10;
+        Assert.Equal(25, p.Position);
+        p.Report(20, 4); // 20 + 4 * 1.5 = 26
+        Assert.Equal(25, p.Position);
+        p.Report(100, 10);
+        Assert.Equal(115, p.Position);
+        p.Rate = 1; now += 10; // back to normal, from where it was
+        Assert.Equal(125, p.Position);
+        p.Change(new("n", "a", 100, null, Colors.Red), 10, 2);
+        Assert.Equal(12, p.Position);
+    }
+
+    [Fact]
+    public void A_jump_the_player_refused_is_taken_back()
+    {
+        p.Position = 45;
+        p.SeekTo(65);
+        now += 0.1; p.Refused(); p.Report(45, 60);
+        Assert.Equal(45, p.Position);
+    }
+
+    [Theory]
+    [InlineData("", null, null, null)]
+    [InlineData("a", null, null, "a")]
+    [InlineData("a b", "b", null, "b")] // nothing plays: the one Windows' own media keys would start
+    [InlineData("a b", "b", "a", "a")] // nothing plays: stays where it was
+    [InlineData("a B", "a", "a", "B")] // another one starts
+    [InlineData("A B", "B", "A", "B")] // both play: the newest, which is Windows' current one
+    [InlineData("A B c", "c", "A", "A")] // Windows' current one is paused: stays on the one that plays
+    [InlineData("b c", "c", "a", "c")] // the one it followed closed
+    [InlineData("A a", "a", "a", "A")] // two from the same app
+    [InlineData("a b", "gone", "gone", "a")]
+    public void Follows_whatever_plays(string players, string? current, string? last, string? expected)
+    {
+        (string Id, bool Playing)[] all = [.. players.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(x => (x.ToLowerInvariant(), char.IsUpper(x[0])))];
+        int at = NowPlaying.Pick(all, current?.ToLowerInvariant(), last?.ToLowerInvariant());
+        Assert.Equal(expected, at < 0 ? null : players.Split(' ')[at]);
+    }
+
+    [Fact]
+    public void A_player_that_never_said_where_it_is_starts_at_zero()
+    {
+        var clock = new DateTimeOffset(2026, 12, 21, 18, 0, 0, TimeSpan.FromHours(-8));
+        Assert.Equal(12, NowPlaying.Age(clock.AddSeconds(-12), clock));
+        Assert.Equal(0, NowPlaying.Age(clock.AddSeconds(1), clock)); // its clock runs ahead a bit
+        Assert.Null(NowPlaying.Age(default, clock));
+        Assert.Null(NowPlaying.Age(DateTimeOffset.FromFileTime(0), clock)); // what Windows gives when there's nothing
+    }
+
+    [Theory]
+    [InlineData(-0.000001, 0)] // a livestream in Chrome
+    [InlineData(0, 0)]
+    [InlineData(213.5, 213.5)]
+    public void A_length_below_zero_is_no_length(double end, double length) => Assert.Equal(length, NowPlaying.Length(TimeSpan.FromSeconds(end)), 1e-9);
+
     [Theory]
     [InlineData("A$AP Rocky \u2014 Highest 2 Lowest (Original Soundtrack)", "A$AP Rocky", "Highest 2 Lowest (Original Soundtrack)")]
     [InlineData("Polyphia", "Polyphia", "")]

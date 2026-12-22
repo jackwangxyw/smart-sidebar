@@ -10,10 +10,13 @@ static class MixerVolume
     public static double Step(double volume, double notches) => Math.Clamp(volume + notches * 0.02, 0, 1);
 
     /// <summary>The volume of the process's playing session, null when it has none.</summary>
-    public static double? Get(string process) => Turn(process, null);
+    public static double? Get(string process) => Turn(Named(process), null);
 
     /// <summary>Sets every session of the process. False when it has none.</summary>
-    public static bool Set(string process, double volume) => Turn(process, _ => volume) != null;
+    public static bool Set(string process, double volume) => Turn(Named(process), _ => volume) != null;
+
+    /// <summary>Whether a process has this name, without .exe.</summary>
+    public static Func<int, bool> Named(string process) => pid => process.Equals(Path.GetFileNameWithoutExtension(Native.PathOf(pid)), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The one to show of the sessions' volumes: the playing one's, else the first.</summary>
     public static double? Shown(IReadOnlyList<(bool Playing, double Volume)> sessions) =>
@@ -22,9 +25,10 @@ static class MixerVolume
     /// <summary>The audio calls fail like this when an output goes away or misbehaves, or the audio service restarts.</summary>
     public static bool Expected(Exception e) => e is COMException or InvalidCastException or ArgumentException or UnauthorizedAccessException;
 
-    /// <summary>Every session of the process gets <paramref name="change"/> of its own volume. An output that fails is left out.</summary>
-    /// <returns>The new volume to show, null when the process has no session.</returns>
-    public static double? Turn(string process, Func<double, double>? change)
+    /// <summary>Every session of the app gets <paramref name="change"/> of its own volume. An output that fails is left out.</summary>
+    /// <param name="mine">Whether a process belongs to the app.</param>
+    /// <returns>The new volume to show, null when the app has no session.</returns>
+    public static double? Turn(Func<int, bool> mine, Func<double, double>? change)
     {
         var com = new List<object> { new MMDeviceEnumerator() };
         try
@@ -53,7 +57,7 @@ static class MixerVolume
                             com.Add(session);
                             var control = (IAudioSessionControl2)session;
                             control.GetProcessId(out uint pid);
-                            if (pid == 0 || !process.Equals(Path.GetFileNameWithoutExtension(Native.PathOf((int)pid)), StringComparison.OrdinalIgnoreCase)) continue;
+                            if (pid == 0 || !mine((int)pid)) continue;
                             var volume = (ISimpleAudioVolume)session;
                             control.GetState(out int state); // before the change, so a session that was changed is always counted
                             volume.GetMasterVolume(out float now);

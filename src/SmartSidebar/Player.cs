@@ -9,10 +9,12 @@ sealed record Track(string Title, string Artist, double Length, ImageSource? Cov
 sealed class Player(Func<double> clock)
 {
     const double Rounding = 1.5, SeekTakes = 2; // seconds
-    double position, at, sought = double.MinValue;
+    double position, at, sought = double.MinValue, rate = 1;
     bool playing;
 
     public Track? Track;
+    /// <summary>What the player says it can do. A video on a website has no next one, a livestream can't seek.</summary>
+    public (bool Seek, bool Previous, bool Next) Can = (true, true, true);
 
     public bool Playing
     {
@@ -20,11 +22,18 @@ sealed class Player(Func<double> clock)
         set { double now = Position; playing = value; Position = now; }
     }
 
+    /// <summary>1.5 for a video at 1.5x.</summary>
+    public double Rate
+    {
+        get => rate;
+        set { double now = Position; rate = value; Position = now; }
+    }
+
     public double Position
     {
         get
         {
-            double now = position + (playing ? clock() - at : 0);
+            double now = position + (playing ? (clock() - at) * rate : 0);
             return Math.Max(0, Track?.Length > 0 ? Math.Min(now, Track.Length) : now);
         }
         set => (position, at) = (value, clock());
@@ -33,12 +42,15 @@ sealed class Player(Func<double> clock)
     /// <summary>Jumps there right away, before the player itself has.</summary>
     public void SeekTo(double to) { Position = to; sought = clock(); }
 
+    /// <summary>The player didn't do that jump, so where it says it is counts again.</summary>
+    public void Refused() => sought = double.MinValue;
+
     /// <summary>Where the player says it is. Apple Music only tells whole seconds, so small differences don't count.</summary>
     /// <param name="age">How many seconds ago that was.</param>
     public void Report(double reported, double age)
     {
         if (clock() - sought < SeekTakes || clock() - age < sought) return; // still about the place before the jump
-        double there = reported + (playing ? age : 0);
+        double there = reported + (playing ? age * rate : 0);
         if (Math.Abs(there - Position) > Rounding) Position = there;
     }
 
@@ -48,6 +60,6 @@ sealed class Player(Func<double> clock)
         Track = to;
         if (same) return;
         sought = double.MinValue;
-        Position = reported + (playing ? age : 0);
+        Position = reported + (playing ? age * rate : 0);
     }
 }

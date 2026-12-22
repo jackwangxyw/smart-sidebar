@@ -458,12 +458,15 @@ function draw(now) {
 
   // color on the idle bar
   const closed = (1 - clamp((sw.x - 20) / 22, 0, 1)) * clamp(1 - setFade.x * 1.6, 0, 1), t = (now - st.sigT) / 1000;
-  // the pill inside the widened bar: timer drains to the bottom, done fills from the top, the rest flash
+  // the pill inside the widened bar: timer drains to the bottom, done keeps filling from the top and running out at the bottom, the rest flash
   const pad = (alone ? 16 : 26) + pinch, p0 = s0.x + pad, p1 = Math.max(p0 + 5, s1.x - pad), all = p1 - p0;
   const thick = 5 + hop * .1, px = toX(Math.min(sw.x, tune.barW + 10) / 2 + hop * .75 + push * .5) - thick / 2;
   const seen = showsPill() ? closed * clamp((sw.x - tune.barW - 3) / 6, 0, 1) : 0;
   let fill = all, top = p0, lit = 1;
-  if (st.signal === 'done') fill = all * (1 - (1 - clamp((t - .12) / .6, 0, 1)) ** 3);
+  if (st.signal === 'done') {
+    const lap = Math.max(0, t - .12) % 1.5, end = clamp((lap - .6) / .8, 0, 1), from = all * end * end * (3 - 2 * end);
+    fill = all * (1 - (1 - clamp(lap / .7, 0, 1)) ** 3) - from; top = Math.min(p0 + from, p1 - Math.max(thick, fill)); lit = clamp(fill / thick, 0, 1);
+  }
   else if (st.signal === 'ask') lit = .25 + .75 * (.5 - .5 * Math.cos(t * 4.4));
   else if (st.signal === 'high' || st.signal === 'out') lit = .15 + .85 * (.5 - .5 * Math.cos(t * 2.1)); // slow, 3 s a flash
   else if (!st.signal) { fill = all * timer.left / timer.span; top = p1 - Math.max(thick, fill); }

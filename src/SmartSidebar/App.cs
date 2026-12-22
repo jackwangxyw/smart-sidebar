@@ -14,7 +14,7 @@ sealed class App : Application
     readonly Player player = new(Seconds);
     readonly Countdown timer = new(Seconds);
     readonly SidebarWindow bar;
-    readonly AppleMusic music;
+    readonly NowPlaying music;
     Load? load;
     readonly Shelf shelf = new();
     readonly DispatcherTimer save = new() { Interval = TimeSpan.FromMilliseconds(500) }, second = new() { Interval = TimeSpan.FromSeconds(1) }, limitReset = new();
