@@ -239,9 +239,9 @@ public sealed class Motion
         switch (Showing)
         {
             case Alert.Done:
-                double round = Math.Max(0, t - 0.12) % 2.4, end = Math.Clamp((round - 1) / 1.4, 0, 1);
+                double round = Math.Max(0, t - 0.12) % 2, end = Math.Clamp((round - 0.8) / 1.2, 0, 1);
                 double from = all * end * end * (3 - 2 * end);
-                length = all * (1 - Math.Pow(1 - Math.Clamp(round / 1.2, 0, 1), 3)) - from;
+                length = all * (1 - Math.Pow(1 - Math.Clamp(round, 0, 1), 3)) - from;
                 at = top + from;
                 lit = Math.Clamp(length / thick, 0, 1); // it can't get shorter than a dot, so the dot fades
                 break;
