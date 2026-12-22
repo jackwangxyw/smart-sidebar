@@ -63,7 +63,7 @@ sealed class Player(Func<double> clock)
     /// <param name="age">How many seconds ago that was.</param>
     public void Report(double reported, double age)
     {
-        if (clock() - sought < SeekTakes || clock() - age < sought) return; // still about the place before the jump
+        if (clock() - age < sought + SeekTakes) return; // may still be about the place before the jump
         if (clock() - age < changed) return; // from before it was paused or changed its speed
         double there = reported + Moved(age);
         if (Math.Abs(there - Position) > Rounding) Position = there;

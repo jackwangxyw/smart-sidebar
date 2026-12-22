@@ -58,6 +58,17 @@ public sealed class MusicTests
         Assert.Equal(70, p.Position);
     }
 
+    // Paused, Apple Music says the new place and 20 ms later the old one again, though it did jump.
+    [Fact]
+    public void A_report_made_right_after_a_jump_never_counts()
+    {
+        p.Position = 6;
+        p.SeekTo(100);
+        now += 0.16; p.Report(6, 0);
+        now += 10; p.Report(6, 10);
+        Assert.Equal(100, p.Position);
+    }
+
     [Fact]
     public void Reports_right_after_seeking_are_still_about_the_old_place()
     {
