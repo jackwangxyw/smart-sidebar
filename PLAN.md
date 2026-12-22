@@ -44,10 +44,10 @@ Tests first for: outline, springs, layout, open/hover/pin logic, settings file (
 
 ## Step 3: Music (done)
 
-- Title, artist, album, cover and position from Windows' media session for Apple Music
+- Title, artist, cover and position from Windows' media sessions, of whichever player is playing (at first only Apple Music, any player since 2026-12-21)
 - Split album out of the artist field (Apple Music joins them with a long dash)
 - Play, pause, skip, seek. First job: check all of them with Apple Music, above all seek. Without it, scrolling and clicking the progress bar can't work.
-- Scroll scrubs the track, 5 s per notch, up is forward. No volume control.
+- Scroll scrubs the track, 5 s per notch, up is forward, or changes that player's own volume (a setting).
 - Accent color taken from the cover
 - Check the cover's corners frame by frame when it grows, shrinks, opens and closes. The mockup still flashes in Jack's browser.
 
@@ -55,12 +55,12 @@ Tests first for: artist/album splitting, accent color, position while playing an
 
 ## Step 4: Claude and Codex (done)
 
-- Claude: `~/.claude/statusline.py` also writes the 5-hour and weekly numbers to a small file, which the sidebar watches. The status line looks the same.
+- Claude: the sidebar's own program is Claude Code's status line. It saves the 5-hour and weekly numbers to a small file, which the sidebar watches, and runs the status line that was there before.
 - First job: log one real status line input to confirm the numbers are there.
 - Codex: read the newest session file in `~/.codex/sessions`
 - Show each only while it's running. Claude counts as running in the terminal, VS Code, the desktop app or the browser.
 - The bubble has room for one note next to the title. It shows time left in the 5-hour window, and switches to the number's age when it's stale. After a reset time passes, the old percentage is no longer shown as current.
-- Alerts: the existing Stop and Notification hooks also tell the sidebar. Green when done, amber when Claude wants permission. "Open" goes to that window. If it's on another virtual desktop, switch to that desktop, never pull the window to the current one.
+- Alerts: a Stop and a Notification hook tell the sidebar, put in by Connect to Claude Code in the settings. Green when done, always moving, amber when Claude wants permission. "Open" goes to that window. If it's on another virtual desktop, switch to that desktop, never pull the window to the current one.
 - Usage warnings: orange at 90% of the 5-hour limit, red when it's used up.
 - Going to the Claude window clears all Claude alerts, and nothing fires if that window is already in front. First job: check that the foreground window can be matched to the session that raised the alert (terminal tab, VS Code window, desktop app, browser tab). Several VS Code or terminal windows is the hard case.
 
@@ -92,6 +92,16 @@ Tests first for: timer across sleep and wake, counter parsing.
 - Installer: NSIS like Isotone, but per user with no admin prompt. Start menu entry, start with Windows, uninstaller.
 - Full day of normal use: memory, CPU, nothing stuck on screen
 - `/simplify`, then `/code-review high`, then `/security-review`
+
+## Step 8: Release (next)
+
+Done: README, banner and video with the real album cover.
+
+- LICENSE file (GPL 3.0). The README names it, the file isn't there yet.
+- This plan leaves the repo.
+- GitHub repo and a release with the installer, when Jack says so.
+- The installer deletes files left from older versions.
+- Update check from GitHub releases, needs the public repo.
 
 ## Scrollbar overlap (decided: accept it)
 
