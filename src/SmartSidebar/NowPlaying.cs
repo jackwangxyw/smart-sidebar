@@ -40,9 +40,10 @@ sealed class NowPlaying
     /// <returns>Its place in the list, -1 when there are none.</returns>
     public static int Pick(IReadOnlyList<(string Id, bool Playing)> players, string? current, string? last)
     {
-        int Find(string? id, bool playing) => players.ToList().FindIndex(p => p.Playing == playing && (id == null || p.Id == id));
-        int[] best = [current == null ? -1 : Find(current, true), last == null ? -1 : Find(last, true), Find(null, true), last == null ? -1 : Find(last, false), current == null ? -1 : Find(current, false)];
-        return best.FirstOrDefault(i => i >= 0, players.Count > 0 ? 0 : -1);
+        var list = players.ToList();
+        bool playing = list.Exists(p => p.Playing);
+        string?[] order = playing ? [current, last] : [last, current];
+        return order.Select(id => list.FindIndex(p => p.Playing == playing && p.Id == id)).FirstOrDefault(i => i >= 0, list.FindIndex(p => p.Playing == playing));
     }
 
     /// <summary>In seconds. A livestream in Chrome ends just before it starts.</summary>
@@ -72,13 +73,12 @@ sealed class NowPlaying
             Changed?.Invoke();
             return;
         }
-        ReadPlayback();
         _ = ReadTrack();
     }
 
     static bool Plays(GlobalSystemMediaTransportControlsSessionPlaybackInfo info) => info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
 
-    void OnTrack(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e) 
+    void OnTrack(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e)
     {
         string from = s.SourceAppUserModelId;
         dispatcher.BeginInvoke(() => { if (session != null && from == id) _ = ReadTrack(); });
@@ -108,6 +108,7 @@ sealed class NowPlaying
         catch (Exception e) when (e is COMException or IOException) { } // the song matters more than its cover
         if (mine != reading || from != session) return;
         if (Ask(from.GetTimelineProperties) is not { } time) return;
+        ReadPlayback(); // only now, or another player's buttons and position show under the old song
         string artist = AppleMusic.Is(id!) ? AppleMusic.Split(about.Artist).Artist : about.Artist;
         var track = about.Title.Length == 0 ? null : new Track(about.Title, artist, Length(time.EndTime), cover?.Item1, cover?.Accent ?? Cover.Accent([]));
         player.Change(track, time.Position.TotalSeconds, Age(time.LastUpdatedTime, DateTimeOffset.Now) ?? 0);
@@ -171,8 +172,8 @@ sealed class NowPlaying
     async Task Jump(double to)
     {
         if (session is not { } s) return;
-        if (AppleMusic.Is(id!)) await Task.Run(() => AppleMusic.MoveSlider(to));
-        else if (!await Did(() => s.TryChangePlaybackPositionAsync((long)(to * TimeSpan.TicksPerSecond)))) { player.Refused(); ReadPosition(); }
+        bool did = AppleMusic.Is(id!) ? await Task.Run(() => AppleMusic.MoveSlider(to)) : await Did(() => s.TryChangePlaybackPositionAsync((long)(to * TimeSpan.TicksPerSecond)));
+        if (!did) { player.Refused(); ReadPosition(); }
     }
 
     /// <summary>Its own volume in the Windows mixer, so only the music gets quieter. Wheel notches add up while one change is under way.</summary>

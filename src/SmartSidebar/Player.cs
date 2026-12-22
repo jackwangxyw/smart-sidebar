@@ -22,6 +22,10 @@ sealed class Player(Func<double> clock)
         set { double now = Position; playing = value; Position = now; }
     }
 
+    public bool Seekable => Can.Seek && Track?.Length > 0;
+
+    double Moved(double seconds) => playing ? seconds * rate : 0;
+
     /// <summary>1.5 for a video at 1.5x.</summary>
     public double Rate
     {
@@ -33,7 +37,7 @@ sealed class Player(Func<double> clock)
     {
         get
         {
-            double now = position + (playing ? (clock() - at) * rate : 0);
+            double now = position + Moved(clock() - at);
             return Math.Max(0, Track?.Length > 0 ? Math.Min(now, Track.Length) : now);
         }
         set => (position, at) = (value, clock());
@@ -50,7 +54,7 @@ sealed class Player(Func<double> clock)
     public void Report(double reported, double age)
     {
         if (clock() - sought < SeekTakes || clock() - age < sought) return; // still about the place before the jump
-        double there = reported + (playing ? age * rate : 0);
+        double there = reported + Moved(age);
         if (Math.Abs(there - Position) > Rounding) Position = there;
     }
 
@@ -60,6 +64,6 @@ sealed class Player(Func<double> clock)
         Track = to;
         if (same) return;
         sought = double.MinValue;
-        Position = reported + (playing ? age * rate : 0);
+        Position = reported + Moved(age);
     }
 }

@@ -120,7 +120,7 @@ sealed class MusicPanel : Panel
         column = t == null ? 100 : Math.Clamp(Math.Max(Ui.Width(t.Title, 13.5, Ui.Medium), Ui.Width(t.Artist, 11.5, Ui.Regular)), 100, 170); // the small bubble is as wide as its text
         playIcon.Shown = player.Playing ? "pause" : "play";
         scrub.Width = column;
-        lineHit.IsHitTestVisible = player.Can.Seek;
+        lineHit.IsHitTestVisible = player.Seekable;
         Dim(previous, player.Can.Previous); Dim(next, player.Can.Next);
         Lay();
         ShowPosition();
@@ -185,15 +185,15 @@ sealed class MusicPanel : Panel
 
     void JumpTo(double seconds)
     {
-        if (!player.Can.Seek || player.Track is not { Length: > 0 } t) return;
-        player.SeekTo(Math.Clamp(seconds, 0, t.Length - 1));
+        if (!player.Seekable) return;
+        player.SeekTo(Math.Clamp(seconds, 0, player.Track!.Length - 1));
         ShowPosition();
         Seek?.Invoke(player.Position);
     }
 
     public void Wheel(double notches)
     {
-        if (WheelDoes == MusicWheel.Scrub && !(player.Can.Seek && player.Track?.Length > 0)) return; // the volume works on radio too
+        if (WheelDoes == MusicWheel.Scrub && !player.Seekable) return; // the volume works on radio too
         if (!Scrubbing) volume = null; // it may have been changed elsewhere since: wait for a fresh reading
         scrubUntil = Now + 0.9;
         if (WheelDoes == MusicWheel.Volume) Volume?.Invoke(notches);

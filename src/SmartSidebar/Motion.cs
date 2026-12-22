@@ -238,18 +238,19 @@ public sealed class Motion
         double length = all, at = top, lit = 1, t = now - (claudeTime ?? now);
         switch (Showing)
         {
-            case Alert.Done: 
+            case Alert.Done:
                 double round = Math.Max(0, t - 0.12) % 1.5, end = Math.Clamp((round - 0.6) / 0.8, 0, 1);
                 double from = all * end * end * (3 - 2 * end);
                 length = all * (1 - Math.Pow(1 - Math.Clamp(round / 0.7, 0, 1), 3)) - from;
-                at = Math.Min(top + from, bottom - Math.Max(thick, length));
+                at = top + from;
                 lit = Math.Clamp(length / thick, 0, 1); // it can't get shorter than a dot, so the dot fades
                 break;
             case Alert.Ask: lit = 0.25 + 0.75 * (0.5 - 0.5 * Math.Cos(t * 4.4)); break;
             case Alert.High or Alert.Out: lit = 0.15 + 0.85 * (0.5 - 0.5 * Math.Cos(t * 2.1)); break; // slow, 3 s a flash
-            case Alert.None: length = all * TimerLeft; at = bottom - Math.Max(thick, length); break;
+            case Alert.None: length = all * TimerLeft; at = bottom - length; break;
         }
-        return new(u, thick, top, all, at, Math.Max(thick, length), seen, seen * lit, Showing);
+        length = Math.Max(thick, length); // never shorter than a dot
+        return new(u, thick, top, all, Math.Min(at, bottom - length), length, seen, seen * lit, Showing);
     }
 
     // ---------- one frame ----------

@@ -17,7 +17,8 @@ static class AppleMusic
     }
 
     /// <summary>It ignores Windows' seek command, so this moves the progress slider in its window. That also works while it's minimized.</summary>
-    public static void MoveSlider(double to)
+    /// <returns>False when there was no slider to move.</returns>
+    public static bool MoveSlider(double to)
     {
         foreach (var process in Process.GetProcessesByName("AppleMusic"))
             using (process)
@@ -29,9 +30,10 @@ static class AppleMusic
                     if (slider == null) continue;
                     var range = (RangeValuePattern)slider.GetCurrentPattern(RangeValuePattern.Pattern);
                     range.SetValue(Math.Clamp(to, range.Current.Minimum, range.Current.Maximum));
-                    return;
+                    return true;
                 }
                 catch (Exception e) when (e is ElementNotAvailableException or ElementNotEnabledException or COMException) { } // Apple Music is closing, or between two tracks
             }
+        return false;
     }
 }
