@@ -42,12 +42,12 @@ strip), then Items, the arrow on Claude usage, and turn on Connect to Claude Cod
 This adds two hooks and a status line to Claude Code's `settings.json`. Turning it off puts everything back.
 
 ## Known limitations
-- Currently Windows only, if theres enough demand I'll make a linux version.
+- Currently Windows only, if there's enough demand I'll make a Linux version.
 - Music needs a player that uses Windows' media controls. VLC 3 doesn't.
 - Claude's usage numbers come from Claude Code, so they only update while you use
   it.
 - When a window is maximized, the bar covers a few pixels of its scrollbar.
-- Please report any bugs/feature requests in github issues.
+- Please report any bugs/feature requests in GitHub issues.
 
 ## Building
 
