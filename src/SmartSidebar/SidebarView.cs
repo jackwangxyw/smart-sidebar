@@ -91,6 +91,10 @@ sealed class SidebarView : Canvas
     public readonly PocketPanel Pocket = new();
     public readonly Panel[] Panels; // in the same order as the icons
     public event Action? GearClicked;
+    /// <summary>What's behind it is so dark that it needs a line around it.</summary>
+    public bool OnDark;
+    double line; // how much of the line shows, 0 to 1
+    readonly SolidColorBrush rim = new(Colors.White) { Opacity = 0 };
 
     public SidebarView(Player player, Countdown timer)
     {
@@ -106,6 +110,7 @@ sealed class SidebarView : Canvas
             Width = 50, Height = 50, CornerRadius = new(25), RenderTransformOrigin = new(0.5, 0.5), Visibility = Visibility.Hidden,
             RenderTransform = new TransformGroup { Children = { gearScale, gearMove } },
         }.Named("Settings");
+        gear.BorderBrush = rim;
         gear.MouseEnter += (_, _) => Ui.Animate(gearTurn, RotateTransform.AngleProperty, 60, 0.5, Ui.Pop);
         gear.MouseLeave += (_, _) => Ui.Animate(gearTurn, RotateTransform.AngleProperty, 0, 0.5, Ui.Pop);
         gear.Click += () => GearClicked?.Invoke();
@@ -121,7 +126,11 @@ sealed class SidebarView : Canvas
     {
         const double width = Motion.Reach;
         bool right = side == Side.Right, fading = false;
-        contents.Clip = body.Draw(m, u => right ? width - u : u);
+        line = OnDark ? Math.Min(1, line + seconds / 0.3) : Math.Max(0, line - seconds / 0.3);
+        if (rim.Opacity != line * 0.28) rim.Opacity = line * 0.28;
+        gear.BorderThickness = new(line > 0 ? 1 : 0); // a border takes its width off the black, so none while it doesn't show
+        fading |= line != (OnDark ? 1 : 0);
+        contents.Clip = body.Draw(m, u => right ? width - u : u, line > 0 ? rim : null);
 
         double edge = m.ContentEdge;
         Music.Grow(Math.Clamp(Math.Min(m.Grow.X, (m.BubbleBottom.X - m.BubbleTop.X - 94) / 308), 0, 1)); // so the cover can't outgrow the bubble
@@ -154,13 +163,13 @@ sealed class SidebarView : Canvas
         protected override int VisualChildrenCount => 1;
         protected override Visual GetVisualChild(int index) => visual;
 
-        public Geometry Draw(Motion m, Func<double, double> toX)
+        public Geometry Draw(Motion m, Func<double, double> toX, Brush? rim)
         {
             var shape = new StreamGeometry();
             using (var context = shape.Open()) m.Outline(toX, new PathWriter(context));
             shape.Freeze();
             using var dc = visual.RenderOpen();
-            dc.DrawGeometry(Brushes.Black, null, shape);
+            dc.DrawGeometry(Brushes.Black, rim == null ? null : new Pen(rim, 1), shape);
             var p = m.Pill();
             if (p.TrackOpacity <= 0) return shape;
             double x = toX(p.U) - p.Thick / 2, r = p.Thick / 2;
@@ -176,9 +185,9 @@ sealed class SidebarView : Canvas
 
     readonly struct PathWriter(StreamGeometryContext c) : IPath
     {
-        public void Move(double x, double y) => c.BeginFigure(new(x, y), true, true);
-        public void Line(double x, double y) => c.LineTo(new(x, y), false, false);
-        public void Curve(double x1, double y1, double x2, double y2, double x, double y) => c.BezierTo(new(x1, y1), new(x2, y2), new(x, y), false, false);
+        public void Move(double x, double y) => c.BeginFigure(new(x, y), true, false);
+        public void Line(double x, double y) => c.LineTo(new(x, y), true, false);
+        public void Curve(double x1, double y1, double x2, double y2, double x, double y) => c.BezierTo(new(x1, y1), new(x2, y2), new(x, y), true, true);
         public void Close() { }
     }
 }

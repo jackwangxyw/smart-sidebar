@@ -33,6 +33,7 @@ static class Native
         public int Size, Usage, Id; public nint Heap; public int Module, Threads, Parent, Priority, Flags;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name;
     }
+    [StructLayout(LayoutKind.Sequential)] struct BitmapInfo { public int Size, Width, Height; public short Planes, Bits; public int Compression, ImageSize, X, Y, Used, Important; }
     delegate bool WindowCallback(nint window, nint data);
     delegate bool MonitorCallback(nint monitor, nint dc, nint rect, nint data);
     public delegate void EventCallback(nint hook, uint what, nint window, int item, int child, uint thread, uint time);
@@ -42,6 +43,15 @@ static class Native
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplayDevicesW(string adapter, uint index, ref DisplayDevice device, uint flags);
     [DllImport("shcore.dll")] static extern int GetDpiForMonitor(nint monitor, int type, out uint x, out uint y);
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out Point p);
+    [DllImport("user32.dll")] static extern nint GetDC(nint window);
+    [DllImport("user32.dll")] static extern int ReleaseDC(nint window, nint dc);
+    [DllImport("gdi32.dll")] static extern nint CreateCompatibleDC(nint dc);
+    [DllImport("gdi32.dll")] static extern nint CreateCompatibleBitmap(nint dc, int w, int h);
+    [DllImport("gdi32.dll")] static extern nint SelectObject(nint dc, nint o);
+    [DllImport("gdi32.dll")] static extern bool BitBlt(nint to, int x, int y, int w, int h, nint from, int fromX, int fromY, uint how);
+    [DllImport("gdi32.dll")] static extern int GetDIBits(nint dc, nint bitmap, uint first, uint lines, byte[] pixels, ref BitmapInfo info, uint colors);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(nint dc);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(nint o);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(nint window);
     [DllImport("user32.dll")] public static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(nint window, out uint process);
@@ -208,5 +218,20 @@ static class Native
     public static void BringToTop(nint window)
     {
         if (!SetWindowPos(window, -1, 0, 0, 0, 0, 0x10 | 1 | 2)) throw new Win32Exception(); // keep size and place
+    }
+
+    /// <summary>The pixels on the screen, 4 bytes each: blue, green, red and a spare one. Null while Windows won't show them, like on the lock screen.</summary>
+    public static byte[]? Pixels(Area at)
+    {
+        int w = at.Right - at.Left, h = at.Bottom - at.Top;
+        if (w <= 0 || h <= 0) return null;
+        nint screen = GetDC(0), memory = CreateCompatibleDC(screen), bitmap = CreateCompatibleBitmap(screen, w, h), before = SelectObject(memory, bitmap);
+        bool copied = BitBlt(memory, 0, 0, w, h, screen, at.Left, at.Top, 0x00CC0020); // SRCCOPY
+        SelectObject(memory, before); // GetDIBits wants a bitmap that isn't in use
+        var info = new BitmapInfo { Size = Marshal.SizeOf<BitmapInfo>(), Width = w, Height = -h, Planes = 1, Bits = 32 };
+        var pixels = new byte[w * h * 4];
+        bool read = copied && GetDIBits(memory, bitmap, 0, (uint)h, pixels, ref info, 0) == h;
+        DeleteObject(bitmap); DeleteDC(memory); ReleaseDC(0, screen);
+        return read ? pixels : null;
     }
 }

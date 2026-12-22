@@ -16,7 +16,7 @@ sealed class SidebarWindow : Window
     readonly Countdown timer;
     readonly Motion motion;
     readonly List<long>? frameTimes;
-    readonly DispatcherTimer nextFrame = new(), timerTick = new();
+    readonly DispatcherTimer nextFrame = new(), timerTick = new(), look = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly bool[] running = new bool[6]; // whether the app behind an item runs
     Settings settings;
     Side side;
@@ -66,6 +66,7 @@ sealed class SidebarWindow : Window
         Closed += (_, _) => { foreground?.Dispose(); drags?.Dispose(); };
         nextFrame.Tick += (_, _) => { Wake(); };
         timerTick.Tick += (_, _) => TimerChanged();
+        look.Tick += (_, _) => LookBehind();
         Connect();
         ApplySettings();
         TimerChanged();
@@ -284,6 +285,7 @@ sealed class SidebarWindow : Window
         Native.AddExStyle(handle, Native.ToolWindow | Native.NoActivate);
         source.AddHook(OnMessage);
         PutInPlace();
+        look.Start();
         foreground = new(CheckFront);
         drags = new(dragging => { dragAnywhere = dragging; FollowDrag(); });
         CheckFront();
@@ -341,6 +343,19 @@ sealed class SidebarWindow : Window
         bool hide = fullscreen || moving;
         if (motion.Hidden != hide) motion.Hidden = hide;
         if (!hide) Visibility = Visibility.Visible;
+        look.IsEnabled = !hide;
+        Wake();
+    }
+
+    // Copying from the screen waits for Windows to finish its frame, so not on this thread.
+    async void LookBehind()
+    {
+        var beside = Backdrop.Beside(motion.Body(), screen, side);
+        if (await Task.Run(() => Native.Pixels(beside)) is not { } pixels) return;
+        if (Backdrop.Beside(motion.Body(), screen, side) != beside) return; // it moved meanwhile, so that may be the sidebar itself
+        bool dark = Backdrop.Line(Backdrop.Light(pixels), View.OnDark);
+        if (dark == View.OnDark) return;
+        View.OnDark = dark;
         Wake();
     }
 
