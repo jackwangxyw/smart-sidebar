@@ -155,7 +155,7 @@ sealed class MusicPanel : Panel
         previous.At(0, down); play.At((controls.Width - middle) / 2, 0); next.At(controls.Width - side, down);
         progress.Opacity = wide ? swap : 0;
         progress.IsHitTestVisible = wide;
-        controls.Opacity = Scrubbing && !wide ? 0 : swap;
+        controls.Opacity = Overlay ? 0 : swap;
     }
 
     static void Fit(Tap button, double size, double icon)
@@ -166,6 +166,8 @@ sealed class MusicPanel : Panel
 
     static double Now => Environment.TickCount64 / 1000.0;
     bool Scrubbing => Now < scrubUntil;
+    /// <summary>The small player shows where it scrubs to, or the volume, in place of its buttons.</summary>
+    bool Overlay => Scrubbing && size < 0.5 && (WheelDoes != MusicWheel.Volume || volume != null);
 
     protected override void Turned()
     {
@@ -176,7 +178,7 @@ sealed class MusicPanel : Panel
     void ShowPosition()
     {
         double at = player.Position, length = player.Track?.Length ?? 0, part = length > 0 ? at / length : 0;
-        bool loud = WheelDoes == MusicWheel.Volume, overlay = Scrubbing && size < 0.5 && (!loud || volume != null);
+        bool loud = WheelDoes == MusicWheel.Volume, overlay = Overlay;
         line.Part = part;
         scrub.Part = loud && volume is { } v ? v : part;
         now.Text = Ui.Clock(at);

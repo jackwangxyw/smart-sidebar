@@ -63,9 +63,10 @@ public static class Shape
     /// <summary>
     /// One closed outline per run. Every corner is rounded per axis and limited to half the side it sits on.
     /// A step much shallower than the curve would still leave a ledge where its two corners meet, so there the
-    /// joint leans over and the pair becomes one long S. An end that sticks out less than the curve melts into
-    /// the round corner it would have without it, or that corner would pop. The very last fillet is a true
-    /// quarter circle of radius <paramref name="notch"/>, because the gear nests in it.
+    /// joint leans over and the pair becomes one long S. An end with no room for its curves melts into the round
+    /// corner it would have without it, or into a straight side when it's hardly narrower than what's next to it,
+    /// or the corners would pop as it comes and goes. The very last fillet is a true quarter circle of radius
+    /// <paramref name="notch"/>, because the gear nests in it.
     /// </summary>
     public static void Outline(List<List<Span>> runs, double corner, double notch, Func<double, double> toX, IPath path)
     {
@@ -85,26 +86,39 @@ public static class Shape
             // 4 points for each corner: where its curve starts, the two it bends towards, where it ends
             (double U, double V)[] Corners(List<Span> run, bool top, bool bottom)
             {
-                if (bottom && run.Count > 1 && run[^1].W < run[^2].W && run[^1].B - run[^1].A is var below && below < corner)
-                {
-                    var without = Corners(run[..^1], top, true);
-                    return Mix([.. without[..^4], .. Thirds(without[^4..])], Corners(run, top, false), below / corner);
-                }
-                if (top && run.Count > 1 && run[0].W < run[1].W && run[0].B - run[0].A is var above && above < corner)
-                {
-                    var without = Corners(run[1..], true, bottom);
-                    return Mix([.. Thirds(without[..4]), .. without[4..]], Corners(run, false, bottom), above / corner);
-                }
+                if (bottom && run.Count > 1 && Sticks(run[^1], run[^2]))
+                    return Melt(Corners(run, top, false), Corners(run[..^1], top, true), Corners([.. run[..^2], run[^2] with { B = run[^1].B }], top, true), run[^1], run[^2]);
+                if (top && run.Count > 1 && Sticks(run[0], run[1]))
+                    return Backwards(Melt(Backwards(Corners(run, false, bottom)), Backwards(Corners(run[1..], true, bottom)), Backwards(Corners([run[1] with { A = run[0].A }, .. run[2..]], true, bottom)), run[0], run[1]));
                 return Rounded(run, corner, notch, before, after);
+            }
+
+            bool Sticks(Span end, Span next) => end.W < next.W && end.B - end.A < 2 * corner;
+
+            // full: the corners with the end that sticks out. flush: without it. straight: as if it were as wide as what's next to it.
+            (double U, double V)[] Melt((double U, double V)[] full, (double U, double V)[] flush, (double U, double V)[] straight, Span end, Span next)
+            {
+                double length = end.B - end.A;
+                var melted = full;
+                if (length < corner)
+                {
+                    // a wide end keeps its last fillet where it is, that's the gear's nest, and only the step above it flattens
+                    double from = Math.Min(end.W + corner, flush[^5].U), v = flush[^4].V, middle = (from + full[^4].U) / 2;
+                    (double U, double V)[] thin = [.. flush[..^4], .. Thirds(flush[^4..])],
+                        wide = [.. flush[..^4], .. Enumerable.Repeat((from, v), 5), (middle, v), (middle, full[^4].V), .. full[^5..]];
+                    melted = Mix(Mix(thin, wide, Ease((end.W - corner) / (2 * notch - corner))), full, Ease(length / corner));
+                }
+                double shallow = (1 - Ease((next.W - end.W) / corner)) * (1 - Ease(length / corner - 1));
+                return shallow > 0 ? Mix(melted, [.. straight[..^8], .. Enumerable.Repeat(straight[^8], 8), .. straight[^8..]], shallow) : melted;
             }
         }
     }
 
-    static (double U, double V)[] Mix((double U, double V)[] a, (double U, double V)[] b, double part)
-    {
-        double s = part * part * (3 - 2 * part);
-        return [.. a.Zip(b, (p, q) => Between(p, q, s))];
-    }
+    static (double U, double V)[] Mix((double U, double V)[] a, (double U, double V)[] b, double part) => [.. a.Zip(b, (p, q) => Between(p, q, part))];
+
+    static double Ease(double x) { x = Math.Clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+
+    static (double U, double V)[] Backwards((double U, double V)[] c) => [.. c.Reverse()];
 
     static (double U, double V) Between((double U, double V) p, (double U, double V) q, double t) => (p.U + (q.U - p.U) * t, p.V + (q.V - p.V) * t);
 

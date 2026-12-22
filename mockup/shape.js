@@ -33,8 +33,8 @@ function profile(rects) {
 // One closed outline per run. Every corner is rounded per axis and limited to half
 // the side it sits on. A step much shallower than the curve would still leave a ledge where
 // its two corners meet, so there the joint leans over and the pair becomes one long S.
-// An end that sticks out less than the curve melts into the round corner it would have without it,
-// or that corner would pop.
+// An end with no room for its curves melts into the round corner it would have without it, or into a straight side
+// when it's hardly narrower than what's next to it, or the corners would pop as it comes and goes.
 // The very last fillet is a true quarter circle of radius `notch`, because the gear nests in it.
 function outline(runs, corner, notch, toX) {
   let d = '';
@@ -44,15 +44,26 @@ function outline(runs, corner, notch, toX) {
     // 4 points for each corner: where its curve starts, the two it bends towards, where it ends
     const corners = (run, top, bottom) => {
       const m = run.length, first = run[0], last = run[m - 1];
-      if (bottom && m > 1 && last.w < run[m - 2].w && last.b - last.a < corner) {
-        const without = corners(run.slice(0, -1), top, true);
-        return mix([...without.slice(0, -4), ...thirds(without.slice(-4))], corners(run, top, false), (last.b - last.a) / corner);
-      }
-      if (top && m > 1 && first.w < run[1].w && first.b - first.a < corner) {
-        const without = corners(run.slice(1), true, bottom);
-        return mix([...thirds(without.slice(0, 4)), ...without.slice(4)], corners(run, false, bottom), (first.b - first.a) / corner);
-      }
+      if (bottom && m > 1 && sticks(last, run[m - 2]))
+        return melt(corners(run, top, false), corners(run.slice(0, -1), top, true), corners([...run.slice(0, -2), { ...run[m - 2], b: last.b }], top, true), last, run[m - 2]);
+      if (top && m > 1 && sticks(first, run[1]))
+        return melt(corners(run, false, bottom).reverse(), corners(run.slice(1), true, bottom).reverse(), corners([{ ...run[1], a: first.a }, ...run.slice(2)], true, bottom).reverse(), first, run[1]).reverse();
       return rounded(run, corner, notch, before, after);
+    };
+    const sticks = (end, next) => end.w < next.w && end.b - end.a < 2 * corner;
+    // full: the corners with the end that sticks out. flush: without it. straight: as if it were as wide as what's next to it.
+    const melt = (full, flush, straight, end, next) => {
+      const length = end.b - end.a;
+      let melted = full;
+      if (length < corner) {
+        // a wide end keeps its last fillet where it is, that's the gear's nest, and only the step above it flattens
+        const from = Math.min(end.w + corner, flush.at(-5)[0]), v = flush.at(-4)[1], middle = (from + full.at(-4)[0]) / 2;
+        const thin = [...flush.slice(0, -4), ...thirds(flush.slice(-4))];
+        const wide = [...flush.slice(0, -4), ...Array(5).fill([from, v]), [middle, v], [middle, full.at(-4)[1]], ...full.slice(-5)];
+        melted = mix(mix(thin, wide, ease((end.w - corner) / (2 * notch - corner))), full, ease(length / corner));
+      }
+      const shallow = (1 - ease((next.w - end.w) / corner)) * (1 - ease(length / corner - 1));
+      return shallow > 0 ? mix(melted, [...straight.slice(0, -8), ...Array(8).fill(straight.at(-8)), ...straight.slice(-8)], shallow) : melted;
     };
     const c = corners(run, true, true);
     d += `M${at(c[0])}`;
@@ -66,7 +77,8 @@ function outline(runs, corner, notch, toX) {
 }
 
 const between = (p, q, s) => [p[0] + (q[0] - p[0]) * s, p[1] + (q[1] - p[1]) * s];
-const mix = (a, b, part) => a.map((p, i) => between(p, b[i], part * part * (3 - 2 * part)));
+const mix = (a, b, part) => a.map((p, i) => between(p, b[i], part));
+const ease = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
 
 // The same curve in three pieces.
 function thirds(c) {

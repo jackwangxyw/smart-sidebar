@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using SmartSidebar;
 using WindowTest;
+using Backdrop = WindowTest.Backdrop;
 
 // WindowTest <sidebar exe, or - for pretend data> <output folder> <smooth|idle|clicks|focus|desktops|look|front|use|explorer|real|finish|soak|ticking|shelf|dies> [left edge of the monitor to use]
 // Covers the monitor with a plain window, simulates the mouse and keyboard, prints results.
@@ -641,9 +642,9 @@ static class Program
             Press(play, music + 19, 3000); Check(At() - before > 18, $"the same while paused, then playing on: {before} -> {At()}"); Picture("real-scrub-played"); Press(play, music + 19);
             Move(68 + 211 - 47, music); Thread.Sleep(300); Win.Click(); Film("grow", 40); Thread.Sleep(800); Picture("real-big");
             Check(Saved.BigMusic, "the cover makes it big");
-            string title = Title(); Press(68 + 276 - 84 - 92, music - 47 + 368, 3000); Picture("real-next"); Check(Title() != title, $"next: {title} -> {Title()}");
-            Press(68 + 276 - 84 - 16, music - 47 + 368, 3000); Picture("real-previous"); Console.WriteLine($"      previous: {Title()}");
-            Press(68 + 276 - 84 - 54, music - 47 + 368, 4000); Picture("real-length"); Press(68 + 276 - 84 - 54, music - 47 + 368);
+            string title = Title(); Press(68 + 276 - 207, music - 47 + 371, 3000); Picture("real-next"); Check(Title() != title, $"next: {title} -> {Title()}");
+            Press(68 + 276 - 69, music - 47 + 371, 3000); Picture("real-previous"); Console.WriteLine($"      previous: {Title()}");
+            Press(68 + 276 - 138, music - 47 + 371, 4000); Picture("real-length"); Press(68 + 276 - 138, music - 47 + 371);
             Move(68 + 276 - 100, music - 47 + 138); Thread.Sleep(300); Win.Click(); Film("shrink", 40);
             Away(); Move(1, MidV); Thread.Sleep(150); Move(34, Row(0)); Film("open", 30); Move(900, MidV); Film("close", 30);
 
