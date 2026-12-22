@@ -63,58 +63,105 @@ public static class Shape
     /// <summary>
     /// One closed outline per run. Every corner is rounded per axis and limited to half the side it sits on.
     /// A step much shallower than the curve would still leave a ledge where its two corners meet, so there the
-    /// joint leans over and the pair becomes one long S. The very last fillet is a true quarter circle of
-    /// radius <paramref name="notch"/>, because the gear nests in it.
+    /// joint leans over and the pair becomes one long S. An end that sticks out less than the curve melts into
+    /// the round corner it would have without it, or that corner would pop. The very last fillet is a true
+    /// quarter circle of radius <paramref name="notch"/>, because the gear nests in it.
     /// </summary>
     public static void Outline(List<List<Span>> runs, double corner, double fillet, double notch, Func<double, double> toX, IPath path)
     {
         for (int n = 0; n < runs.Count; n++)
         {
-            var run = runs[n];
-            bool lastRun = n + 1 == runs.Count;
-            double top = run[0].A, bottom = run[^1].B;
-            double above = n > 0 ? (top - runs[n - 1][^1].B) / 2 : double.PositiveInfinity;
-            double below = lastRun ? double.PositiveInfinity : (runs[n + 1][0].A - bottom) / 2;
-            double tail = lastRun ? notch : fillet;
-
-            var p = new (double U, double V)[run.Count * 2 + 4];
-            p[0] = (0, top - Math.Min(fillet, above));
-            p[1] = (0, top);
-            for (int i = 0; i < run.Count; i++) { p[2 + i * 2] = (run[i].W, run[i].A); p[3 + i * 2] = (run[i].W, run[i].B); }
-            p[^2] = (0, bottom);
-            p[^1] = (0, bottom + Math.Min(tail, below));
-
-            double Size(int i) => i == 1 ? fillet : i == p.Length - 2 ? tail : corner;
-            double VerticalReach(int i) // how far corner i reaches along its vertical side
+            double before = n > 0 ? runs[n - 1][^1].B : double.NegativeInfinity, after = n + 1 < runs.Count ? runs[n + 1][0].A : double.PositiveInfinity;
+            var c = Corners(runs[n], true, true);
+            path.Move(toX(c[0].U), c[0].V);
+            for (int i = 0; i < c.Length; i += 4)
             {
-                int j = Math.Abs(p[i - 1].U - p[i].U) < 1e-6 ? i - 1 : i + 1;
-                double l = Math.Abs(p[j].V - p[i].V);
-                return j == 0 || j == p.Length - 1 ? l : Math.Min(Size(i), l / 2);
-            }
-            double Lean(int i) // for the step between corners i and i + 1
-            {
-                double r = Math.Min(VerticalReach(i), VerticalReach(i + 1)), half = Math.Abs(p[i + 1].U - p[i].U) / 2;
-                return half < r ? (1 - Soft) * (r - half) : 0;
-            }
-
-            path.Move(toX(p[0].U), p[0].V);
-            for (int i = 1; i < p.Length - 1; i++)
-            {
-                var (pu, pv) = p[i - 1]; var (u, v) = p[i]; var (qu, qv) = p[i + 1];
-                double la = Math.Abs(u - pu) + Math.Abs(v - pv), lb = Math.Abs(qu - u) + Math.Abs(qv - v);
-                if (la < 0.001 && lb < 0.001) continue;
-                bool first = i == 1, last = i == p.Length - 2;
-                double ra = first ? la : Math.Min(Size(i), la / 2);
-                double rb = last ? lb : Math.Min(Size(i), lb / 2);
-                int au = Math.Sign(pu - u), av = Math.Sign(pv - v), bu = Math.Sign(qu - u), bv = Math.Sign(qv - v);
-                double h = 1 - (last && tail == notch ? Circle : Soft);
-                double ta = au != 0 ? bv * Lean(i - 1) : 0, tb = bu != 0 ? av * Lean(i) : 0;
-                path.Line(toX(u + au * ra), v + av * ra);
-                path.Curve(toX(u + au * ra * h), v + av * ra * h + ta,
-                           toX(u + bu * rb * h), v + bv * rb * h + tb,
-                           toX(u + bu * rb), v + bv * rb);
+                if (Math.Abs(c[i].U - c[i + 3].U) + Math.Abs(c[i].V - c[i + 3].V) < 0.001) continue;
+                path.Line(toX(c[i].U), c[i].V);
+                path.Curve(toX(c[i + 1].U), c[i + 1].V, toX(c[i + 2].U), c[i + 2].V, toX(c[i + 3].U), c[i + 3].V);
             }
             path.Close();
+
+            // 4 points for each corner: where its curve starts, the two it bends towards, where it ends
+            (double U, double V)[] Corners(List<Span> run, bool top, bool bottom)
+            {
+                if (bottom && run.Count > 1 && run[^1].W < run[^2].W && run[^1].B - run[^1].A is var below && below < corner)
+                {
+                    var without = Corners(run[..^1], top, true);
+                    return Mix([.. without[..^4], .. Thirds(without[^4..])], Corners(run, top, false), below / corner);
+                }
+                if (top && run.Count > 1 && run[0].W < run[1].W && run[0].B - run[0].A is var above && above < corner)
+                {
+                    var without = Corners(run[1..], true, bottom);
+                    return Mix([.. Thirds(without[..4]), .. without[4..]], Corners(run, false, bottom), above / corner);
+                }
+                return Rounded(run, corner, fillet, n + 1 == runs.Count ? notch : fillet, notch, before, after);
+            }
         }
+    }
+
+    static (double U, double V)[] Mix((double U, double V)[] a, (double U, double V)[] b, double part)
+    {
+        double s = part * part * (3 - 2 * part);
+        return [.. a.Zip(b, (p, q) => (p.U + (q.U - p.U) * s, p.V + (q.V - p.V) * s))];
+    }
+
+    // The same curve in three pieces.
+    static (double U, double V)[] Thirds((double U, double V)[] c)
+    {
+        var (first, rest) = Cut(c, 1 / 3.0);
+        var (second, third) = Cut(rest, 0.5);
+        return [.. first, .. second, .. third];
+    }
+
+    static ((double U, double V)[], (double U, double V)[]) Cut((double U, double V)[] c, double t)
+    {
+        (double U, double V) At((double U, double V) p, (double U, double V) q) => (p.U + (q.U - p.U) * t, p.V + (q.V - p.V) * t);
+        var (a, b, d) = (At(c[0], c[1]), At(c[1], c[2]), At(c[2], c[3]));
+        var (e, f) = (At(a, b), At(b, d));
+        var middle = At(e, f);
+        return ([c[0], a, e, middle], [middle, f, d, c[3]]);
+    }
+
+    static (double U, double V)[] Rounded(List<Span> run, double corner, double fillet, double tail, double notch, double before, double after)
+    {
+        double top = run[0].A, bottom = run[^1].B;
+        var p = new (double U, double V)[run.Count * 2 + 4];
+        p[0] = (0, top - Math.Min(fillet, (top - before) / 2));
+        p[1] = (0, top);
+        for (int i = 0; i < run.Count; i++) { p[2 + i * 2] = (run[i].W, run[i].A); p[3 + i * 2] = (run[i].W, run[i].B); }
+        p[^2] = (0, bottom);
+        p[^1] = (0, bottom + Math.Min(tail, (after - bottom) / 2));
+
+        double Size(int i) => i == 1 ? fillet : i == p.Length - 2 ? tail : corner;
+        double VerticalReach(int i) // how far corner i reaches along its vertical side
+        {
+            int j = Math.Abs(p[i - 1].U - p[i].U) < 1e-6 ? i - 1 : i + 1;
+            double l = Math.Abs(p[j].V - p[i].V);
+            return j == 0 || j == p.Length - 1 ? l : Math.Min(Size(i), l / 2);
+        }
+        double Lean(int i) // for the step between corners i and i + 1
+        {
+            double r = Math.Min(VerticalReach(i), VerticalReach(i + 1)), half = Math.Abs(p[i + 1].U - p[i].U) / 2;
+            return half < r ? (1 - Soft) * (r - half) : 0;
+        }
+
+        var c = new List<(double U, double V)>();
+        for (int i = 1; i < p.Length - 1; i++)
+        {
+            var (pu, pv) = p[i - 1]; var (u, v) = p[i]; var (qu, qv) = p[i + 1];
+            double la = Math.Abs(u - pu) + Math.Abs(v - pv), lb = Math.Abs(qu - u) + Math.Abs(qv - v);
+            bool first = i == 1, last = i == p.Length - 2;
+            double ra = first ? la : Math.Min(Size(i), la / 2);
+            double rb = last ? lb : Math.Min(Size(i), lb / 2);
+            int au = Math.Sign(pu - u), av = Math.Sign(pv - v), bu = Math.Sign(qu - u), bv = Math.Sign(qv - v);
+            double h = 1 - (last && tail == notch ? Circle : Soft);
+            double ta = au != 0 ? bv * Lean(i - 1) : 0, tb = bu != 0 ? av * Lean(i) : 0;
+            c.Add((u + au * ra, v + av * ra));
+            c.Add((u + au * ra * h, v + av * ra * h + ta));
+            c.Add((u + bu * rb * h, v + bv * rb * h + tb));
+            c.Add((u + bu * rb, v + bv * rb));
+        }
+        return [.. c];
     }
 }
