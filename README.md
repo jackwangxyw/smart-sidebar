@@ -8,7 +8,7 @@ A sidebar for Windows that stays out of the way until you need it.
 
 </div>
 
-![The bar opens into a strip of icons, the mouse scrubs through a song, then the bar turns green when Claude finishes](.github/assets/banner.webp)
+![The bar opens into a strip of icons, the mouse scrubs through a song, then the bar turns green when Claude finishes](.github/assets/banner.avif)
 
 
 ## Features
