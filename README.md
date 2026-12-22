@@ -27,6 +27,8 @@ A sidebar for Windows that stays out of the way until you need it.
 - Click an icon to pin its bubble
 - Can be docked on the left or right edge, at any height, on any monitor, and is adjustable in size. Every item can be
   moved or turned off
+- About 35 MB of RAM, and under 0.1% of one CPU core while nothing on it moves
+  (measured on a Ryzen 9 9900X)
 
 ## Install
 
