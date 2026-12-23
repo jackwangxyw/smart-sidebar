@@ -13,6 +13,9 @@ static class PlayerApp
         return pid => path != null && path.Equals(Native.PathOf(pid), StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>Browsers make up their own id. Apps from the Store have a ! in it, others the name of their exe.</summary>
+    public static bool MaybeBrowser(string id) => !id.Contains('!') && !id.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>A website installed as an app starts through a small program next to the browser.</summary>
     public static string Plays(string shortcut) => shortcut.Replace("_proxy.exe", ".exe", StringComparison.OrdinalIgnoreCase);
 

@@ -164,30 +164,55 @@ public sealed class MusicTests
     }
 
     // YouTube gives Windows the title of the video under the mouse while another one plays. The length and the window's title stay those of the one that plays.
+    // sure: a window has shown the shown title before.
     [Theory]
-    [InlineData("A", "B", 100, null, "A - YouTube - Google Chrome", true)]
-    [InlineData("A", "B", 100, null, "(3) A - YouTube \u2014 Mozilla Firefox", true)]
-    [InlineData("A", "B", 100, null, "Mail - Google Chrome|A - YouTube and 2 more pages - Personal - Microsoft Edge", true)]
-    [InlineData("A", "B", 99.6, null, "A - YouTube - Google Chrome", true)] // it's rounded until the video has loaded
-    [InlineData("A  B", "C", 100, null, "A B - YouTube - Google Chrome", true)] // window titles have single spaces
-    [InlineData("A\u3000B", "C", 100, null, "A\u3000B - YouTube - Google Chrome", true)] // but Japanese ones stay
-    [InlineData("Movie Trailer", "Trailer", 100, null, "Movie Trailer - YouTube - Google Chrome", true)]
-    [InlineData("A", "B", 100, "B", "Mail - Google Chrome", true)] // went to another tab after pointing at B
-    [InlineData("A", "C", 100, "B", "A - YouTube - Google Chrome", true)] // pointing at one after the other
-    [InlineData("A", "A", 100, null, "A - YouTube - Google Chrome", false)]
-    [InlineData("A", "A", 100, "B", "A - YouTube - Google Chrome", false)] // it's back
-    [InlineData("A", "B", 200, null, "A - YouTube - Google Chrome", false)] // another video or website plays, the window may be late or a different one
-    [InlineData("A", "B", 200, "B", "Mail - Google Chrome", false)] // the one that was pointed at came next, in a tab that isn't shown
-    [InlineData("A", "B", 0, "B", "A - YouTube - Google Chrome", false)] // a livestream started
-    [InlineData("A", "B  C", 100, "B  C", "B C - YouTube - Google Chrome", false)] // just as long
-    [InlineData("A", "B\u3000C", 100, "B\u3000C", "(12) B\u3000C - YouTube - Google Chrome", false)]
-    [InlineData("A", "B", 100, null, "Mail - Google Chrome", false)]
-    [InlineData("A", "C", 100, "B", "Mail - Google Chrome", false)]
-    [InlineData("A", "B", 100, null, "A - Spotify", false)]
-    [InlineData("A", "B", 100, null, "A - YouTube Music - Google Chrome", false)]
-    [InlineData("A", "B", 100, null, "", false)]
-    public void Knows_a_video_that_is_only_pointed_at(string shown, string title, double length, string? preview, string windows, bool expected) =>
-        Assert.Equal(expected, YouTube.IsPreview(new(shown, "a", 100, null, Colors.Red), title, length, preview, windows.Split('|')));
+    [InlineData("A", false, "B", 100, "A - YouTube - Google Chrome", "A")]
+    [InlineData("A", false, "B", 100, "(3) A - YouTube \u2014 Mozilla Firefox", "A")]
+    [InlineData("A", false, "B", 100, "Mail - Google Chrome|A - YouTube and 2 more pages - Personal - Microsoft Edge", "A")]
+    [InlineData("A", false, "B", 99.6, "A - YouTube - Google Chrome", "A")] // it's rounded until the video has loaded
+    [InlineData("A  B", false, "C", 100, "A B - YouTube - Google Chrome", "A  B")] // window titles have single spaces
+    [InlineData("A\u3000B", false, "C", 100, "A\u3000B - YouTube - Google Chrome", "A\u3000B")] // but Japanese ones stay
+    [InlineData("Movie Trailer", false, "Trailer", 100, "Movie Trailer - YouTube - Google Chrome", "Movie Trailer")]
+    [InlineData("On - YouTube", false, "B", 100, "On - YouTube - YouTube - Google Chrome", "On - YouTube")]
+    [InlineData("A", true, "B", 100, "Mail - Google Chrome", "A")] // went to another tab after pointing at B
+    [InlineData("A", true, "B", 100, "YouTube - Google Chrome", "A")] // the small player on YouTube's own pages
+    [InlineData("A", true, "B", 100, "cats - YouTube - Google Chrome", "A")]
+    [InlineData("A", false, "A", 100, "A - YouTube - Google Chrome", "A")]
+    [InlineData("A", false, "B", 200, "A - YouTube - Google Chrome", "B")] // another video or website plays, the window may be late or a different one
+    [InlineData("A", true, "B", 200, "Mail - Google Chrome", "B")] // the one that was pointed at came next, in a tab that isn't shown
+    [InlineData("A", true, "B", 0, "A - YouTube - Google Chrome", "B")] // a livestream started
+    [InlineData("A", true, "B  C", 100, "B C - YouTube - Google Chrome", "B  C")] // just as long
+    [InlineData("A", true, "B\u3000C", 100, "(12) B\u3000C - YouTube - Google Chrome", "B\u3000C")]
+    [InlineData("A", false, "B", 100, "Mail - Google Chrome", "B")]
+    [InlineData("A", false, "B", 100, "A - Spotify", "B")]
+    [InlineData("A", false, "B", 100, "A - YouTube Music - Google Chrome", "B")]
+    [InlineData("A", false, "B", 100, "", "B")]
+    // The sidebar was started after pointing at one, so what it shows was never right.
+    [InlineData("RAV4", false, "FiiO", 100, "This Cooler is Impossible - YouTube - Google Chrome", "This Cooler is Impossible")]
+    [InlineData("RAV4", false, "FiiO", 100, "(3) Cooler - YouTube - Google Chrome|Mail - Google Chrome", "Cooler")]
+    [InlineData("RAV4", false, "RAV4", 100, "Cooler - YouTube - Google Chrome", "RAV4")] // nothing changed, it can play in a tab that isn't shown
+    [InlineData("RAV4", false, "FiiO", 200, "Cooler - YouTube - Google Chrome", "FiiO")]
+    [InlineData("RAV4", false, "FiiO", 100, "Mail - Google Chrome|Cooler - YouTube - Google Chrome|Fan - YouTube - Google Chrome", "Cooler")] // the window in front, that's where the mouse is
+    public void Knows_which_video_plays(string shown, bool sure, string title, double length, string windows, string expected) =>
+        Assert.Equal(expected, YouTube.Playing(title, length, new(shown, "a", 100, null, Colors.Red), sure, true, windows.Split('|')));
+
+    [Fact]
+    public void Only_a_browser_gets_its_title_from_a_window()
+    {
+        string[] windows = ["Cooler - YouTube - Google Chrome"];
+        Assert.Equal("Song 2", YouTube.Playing("Song 2", 100, new("Song 1", "a", 100, null, Colors.Red), false, false, windows));
+        Assert.Equal("Song", YouTube.Playing("Song", 100, null, false, true, windows)); // the first thing it sees
+        Assert.Equal("Song 2", YouTube.Playing("Song 2", 0, new("Song 1", "a", 0, null, Colors.Red), false, true, windows)); // a radio station
+        Assert.Equal("Live", YouTube.Playing("B", 0, new("Live", "a", 0, null, Colors.Red), true, true, ["Live - YouTube - Google Chrome"]));
+    }
+
+    [Theory]
+    [InlineData("Chrome", true)]
+    [InlineData("MSEdge", true)]
+    [InlineData("308046B0AF4A39CB", true)] // Firefox
+    [InlineData("AppleInc.AppleMusicWin_nzyj5cx40ttqa!App", false)]
+    [InlineData("Spotify.exe", false)]
+    public void Browsers_make_up_their_id(string id, bool expected) => Assert.Equal(expected, PlayerApp.MaybeBrowser(id));
 
     [Fact]
     public void A_player_that_never_said_where_it_is_starts_at_zero()
