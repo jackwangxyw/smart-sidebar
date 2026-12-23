@@ -128,7 +128,7 @@ static class Program
         Win.Picture(x, top, 1, length).CopyPixels(px, 4, 0);
         int black = Enumerable.Range(0, length).Count(i => px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2] == 0);
         int owned = Enumerable.Range(0, length).Count(i => Win.WindowAt(x, top + i) == window);
-        int past = (int)((Motion.Curve + 4) * s.Scale);
+        int past = (int)((Motion.Curve + 6) * s.Scale); // the light line on dark windows is up to 2 px past the curve
         bool clear = Win.WindowAt(x, top - past) != window && Win.WindowAt(x, top + length + past) != window;
         seen = $"{black} of {length} pixels black, {owned} answer as the sidebar, {(clear ? "nothing" : "SOMETHING")} past its ends";
         return black == length && owned == length && clear;
@@ -396,6 +396,7 @@ static class Program
             {
                 Win.SwitchTo(d); Thread.Sleep(600);
                 bool onTop = BarIsAt(bar.Window, screen, Side.Right, model.Bar, out string seen);
+                if (!onTop) Picture($"desktops-{Array.IndexOf(all, d) + 1}");
                 Check(onTop && !Win.Cloaked(bar.Window), $"bar shows on desktop {Array.IndexOf(all, d) + 1} ({seen})");
             }
             foreach (var there in all.Where(d => d != start))
@@ -616,6 +617,7 @@ static class Program
     {
         var sessions = Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync().AsTask().Result;
         var song = sessions.GetSessions().Single(s => s.SourceAppUserModelId.Contains("AppleMusic"));
+        if (sessions.GetCurrentSession()?.SourceAppUserModelId != song.SourceAppUserModelId) throw new InvalidOperationException("Another player was used last, the sidebar shows that one. Play and pause Apple Music first");
         bool Playing() => song.GetPlaybackInfo().PlaybackStatus == Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
         double At() => song.GetTimelineProperties().Position.TotalSeconds;
         string Title() => song.TryGetMediaPropertiesAsync().AsTask().Result.Title;
@@ -657,7 +659,7 @@ static class Program
             Away();
 
             // the hook
-            using (var pipe = new System.IO.Pipes.NamedPipeClientStream(".", "SmartSidebar", System.IO.Pipes.PipeDirection.Out))
+            using (var pipe = new System.IO.Pipes.NamedPipeClientStream(".", HookPipe.Name, System.IO.Pipes.PipeDirection.Out))
             {
                 pipe.Connect(2000);
                 int claude = int.Parse(Environment.GetEnvironmentVariable("CLAUDE_PID")!);
@@ -714,7 +716,7 @@ static class Program
 
     static void Hook(string name, string folder, int process)
     {
-        using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", "SmartSidebar", System.IO.Pipes.PipeDirection.Out);
+        using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", HookPipe.Name, System.IO.Pipes.PipeDirection.Out);
         pipe.Connect(2000);
         pipe.Write(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { @event = name, cwd = folder, pid = process }));
     }
