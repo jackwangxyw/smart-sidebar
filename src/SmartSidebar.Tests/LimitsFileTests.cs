@@ -31,9 +31,30 @@ public sealed class LimitsFileTests
         Assert.True(Reply(Status(40, 20)));
         Assert.Equal((40, 20), Shown);
         Assert.False(Reply(Status(30, 20))); // an idle session
-        Assert.True(Reply(Status(45, 10)));
-        Assert.Equal((45, 20), Shown);
-        Assert.False(Reply(Status(45, 20))); // nothing new, so the file stays as it is
+        Assert.True(Reply(Status(40, 21))); // too little for the 5-hour one to show
+        Assert.True(Reply(Status(45, 21)));
+        Assert.Equal((45, 21), Shown);
+        Assert.False(Reply(Status(45, 20)));
+        Assert.False(Reply(Status(45, 21))); // nothing new, so the file stays as it is
+    }
+
+    // Seen on 2026-12-22 after a limit reset: the week starts over but still ends at the same time. The 5-hour window tells which reply is newer.
+    [Fact]
+    public void A_reset_week_that_ends_at_the_same_time_starts_over()
+    {
+        Reply(Status(16, 98, 1798011000, 1798228800));
+        Assert.True(Reply(Status(1, 0, 1798012200, 1798228800)));
+        Assert.Equal((1, 0), Shown);
+        Assert.False(Reply(Status(16, 98, 1798011000, 1798228800))); // an idle session from before it
+        Assert.Equal((1, 0), Shown);
+    }
+
+    [Fact]
+    public void A_week_that_got_stuck_is_right_again_after_the_next_reply()
+    {
+        file = """{"five_hour":{"used_percentage":1,"resets_at":1798012200},"at":1797994513.992,"seven_day":{"used_percentage":98,"resets_at":1798228800},"account":"me"}""";
+        Assert.True(Reply(Status(2, 0, 1798012200, 1798228800)));
+        Assert.Equal((2, 0), Shown);
     }
 
     [Fact]

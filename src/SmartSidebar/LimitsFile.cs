@@ -6,7 +6,8 @@ namespace SmartSidebar;
 
 /// <summary>
 /// The newest usage limits of Claude Code, in a file that the running sidebar watches.
-/// Every open session brings the numbers from its own last reply, so an idle one can bring old numbers. Within one window usage only ever goes up.
+/// Every open session brings the numbers from its own last reply, so an idle one can bring old numbers. The 5-hour window tells which reply is newer: it only goes up, or on to the next one.
+/// The week can also go down, a limit reset empties it and leaves its end where it was.
 /// After signing in to another account it starts over, and idle sessions that still have the previous account's numbers are known by when those reset.
 /// </summary>
 static class LimitsFile
@@ -30,10 +31,11 @@ static class LimitsFile
         }
         to["account"] = account;
         var limits = Parse(status)["rate_limits"] as JsonObject;
+        int newer = Window(limits?["five_hour"]) is { } five && Window(to["five_hour"]) is { } last ? five.CompareTo(last) : 0;
         foreach (string name in Windows)
         {
-            if (Window(limits?[name]) is not { } w || Number((to["previous"] as JsonObject)?[name]) == w.Resets) continue;
-            if (Window(to[name]) is { } before && w.CompareTo(before) <= 0) continue;
+            if (newer < 0 || Window(limits?[name]) is not { } w || Number((to["previous"] as JsonObject)?[name]) == w.Resets) continue;
+            if (Window(to[name]) is { } before && (w == before || newer == 0 && w.CompareTo(before) < 0)) continue;
             to[name] = new JsonObject { ["used_percentage"] = w.Used, ["resets_at"] = w.Resets };
             to["at"] = now;
         }
