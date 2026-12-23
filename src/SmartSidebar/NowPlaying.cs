@@ -20,7 +20,7 @@ sealed class NowPlaying
     string? preview; // the title YouTube gives instead of the one that plays
     bool sure; // a window has shown the title that's shown
     readonly DispatcherTimer look = new() { Interval = TimeSpan.FromSeconds(0.5) }; // at the windows' titles, a click on another video changes them half a second later than Windows' media controls
-    readonly Dictionary<string, (Track? Track, bool Sure)> left = []; // what the other players had when it went on to the next one
+    readonly List<(string App, Track Track)> right = []; // the last ones a window has shown the title of, for when it comes back to one after the mouse was on another
     int reading, read; // the newest song that's being read, and the last one that was
     long newLength = long.MinValue / 2; // when another length came without another title, in milliseconds
     double? seekTo;
@@ -112,6 +112,7 @@ sealed class NowPlaying
         var now = (Plays(info), (c.IsPlaybackPositionEnabled || AppleMusic.Is(id!), c.IsPreviousEnabled, c.IsNextEnabled), info.PlaybackRate is > 0 and var rate ? rate : 1);
         if (now == (player.Playing, player.Can, player.Rate)) return;
         (player.Playing, player.Can, player.Rate) = now;
+        Watch();
         Changed?.Invoke();
         ReadPosition();
     }
@@ -139,18 +140,19 @@ sealed class NowPlaying
         next = null; // if it couldn't be read, the next event tries again
         if (about == null || time == null) return;
         if (about.Title.Length == 0) { untitled.Add(from); Follow(); return; }
-        if (app != id && id != null) left[id] = (player.Track, sure);
-        var (shown, known) = app == id ? (player.Track, sure) : left.GetValueOrDefault(app);
+        if (!another) Remember(); // otherwise it already has the length of the next one
         var windows = WindowTitles();
         double length = Length(time.EndTime);
-        string title = another ? about.Title : YouTube.Playing(about.Title, length, shown, known, PlayerApp.MaybeBrowser(app), windows);
+        bool browser = PlayerApp.MaybeBrowser(app);
+        var (shown, known) = app == id && !another && player.Track is { } t && YouTube.SameLength(t.Length, length) ? (t, sure)
+            : right.FindLast(r => r.App == app && YouTube.SameLength(r.Track.Length, length) && (app != id || YouTube.Shows(r.Track.Title, windows))).Track is { } before ? (before, true)
+            : (null, false);
+        string title = YouTube.Playing(about.Title, length, shown, known, browser, windows);
         (session, id) = (from, app);
         Know(title == about.Title ? null : about.Title, YouTube.Shows(title, windows) || known && title == shown?.Title);
         ReadPlayback();
         string artist = AppleMusic.Is(app) ? AppleMusic.Split(about.Artist).Artist : about.Artist;
-        var track = preview == null ? new Track(title, artist, length, cover?.Item1, cover?.Accent ?? Cover.Accent([]))
-            : title == shown?.Title ? shown with { Length = length }
-            : new(title, "", length, null, Cover.Accent([])); // a window only has the title
+        var track = preview == null ? new Track(title, artist, length, cover?.Item1, cover?.Accent ?? Cover.Accent([])) : shown! with { Length = length };
         player.Change(track, time.Position.TotalSeconds, Age(time.LastUpdatedTime, DateTimeOffset.Now) ?? 0);
         Changed?.Invoke();
     }
@@ -158,15 +160,37 @@ sealed class NowPlaying
     void Know(string? preview, bool sure)
     {
         (this.preview, this.sure) = (preview, sure);
-        look.IsEnabled = preview != null || !sure && id != null && PlayerApp.MaybeBrowser(id);
+        look.Stop();
+        Watch();
+    }
+
+    // Nothing to look for while it's paused.
+    void Watch() => look.IsEnabled = player.Playing && (preview != null || !sure && id != null && PlayerApp.MaybeBrowser(id));
+
+    void Remember()
+    {
+        if (!sure || player.Track is not { } track || id is not { } app) return;
+        right.RemoveAll(r => r.App == app && r.Track.Title == track.Title);
+        right.Add((app, track));
+        if (right.Count > 5) right.RemoveAt(0);
     }
 
     void Look()
     {
         if (read != reading) return;
         var windows = WindowTitles();
-        if (preview != null && YouTube.Shows(preview, windows)) _ = ReadTrack(session!, id!); // it was clicked
-        else if (!sure && YouTube.Shows(player.Track!.Title, windows)) Know(preview, true);
+        if (preview != null && YouTube.Shows(preview, windows)) { _ = ReadTrack(session!, id!); return; } // it was clicked
+        if (sure) return;
+        if (!YouTube.Shows(player.Track!.Title, windows))
+        {
+            // It started after the mouse was on a video, and now it's on another one. A window only has the title.
+            if (preview == null || YouTube.Front(windows) is not { } title) return;
+            var before = right.FindLast(r => r.App == id && YouTube.Shows(r.Track.Title, [title + " - YouTube"])).Track;
+            player.Track = (before ?? new(title, "", 0, null, Cover.Accent([]))) with { Length = player.Track.Length };
+        }
+        Know(preview, true);
+        Remember();
+        Changed?.Invoke();
     }
 
     static async Task<(System.Windows.Media.ImageSource, System.Windows.Media.Color)?> ReadCover(Windows.Storage.Streams.IRandomAccessStreamReference from)

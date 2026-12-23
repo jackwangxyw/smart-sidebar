@@ -170,6 +170,9 @@ public sealed class MusicTests
     [InlineData("A", false, "B", 100, "(3) A - YouTube \u2014 Mozilla Firefox", "A")]
     [InlineData("A", false, "B", 100, "Mail - Google Chrome|A - YouTube and 2 more pages - Personal - Microsoft Edge", "A")]
     [InlineData("A", false, "B", 99.6, "A - YouTube - Google Chrome", "A")] // it's rounded until the video has loaded
+    [InlineData("A", false, "B", 100, "A - YouTube und 2 weitere Seiten - Edge", "A")] // other languages
+    [InlineData("(2024) Best of", false, "B", 100, "(2024) Best of - YouTube - Google Chrome", "(2024) Best of")] // not the number of notifications
+    [InlineData("(2024) Best of", false, "B", 100, "(3) (2024) Best of - YouTube - Google Chrome", "(2024) Best of")]
     [InlineData("A  B", false, "C", 100, "A B - YouTube - Google Chrome", "A  B")] // window titles have single spaces
     [InlineData("A\u3000B", false, "C", 100, "A\u3000B - YouTube - Google Chrome", "A\u3000B")] // but Japanese ones stay
     [InlineData("Movie Trailer", false, "Trailer", 100, "Movie Trailer - YouTube - Google Chrome", "Movie Trailer")]
@@ -187,12 +190,10 @@ public sealed class MusicTests
     [InlineData("A", false, "B", 100, "A - Spotify", "B")]
     [InlineData("A", false, "B", 100, "A - YouTube Music - Google Chrome", "B")]
     [InlineData("A", false, "B", 100, "", "B")]
-    // The sidebar was started after pointing at one, so what it shows was never right.
-    [InlineData("RAV4", false, "FiiO", 100, "This Cooler is Impossible - YouTube - Google Chrome", "This Cooler is Impossible")]
-    [InlineData("RAV4", false, "FiiO", 100, "(3) Cooler - YouTube - Google Chrome|Mail - Google Chrome", "Cooler")]
-    [InlineData("RAV4", false, "RAV4", 100, "Cooler - YouTube - Google Chrome", "RAV4")] // nothing changed, it can play in a tab that isn't shown
+    // The sidebar was started after pointing at one, so what it shows was never right. It waits a moment, another website may give its new length later than its title.
+    [InlineData("RAV4", false, "FiiO", 100, "This Cooler is Impossible - YouTube - Google Chrome", "RAV4")]
+    [InlineData("RAV4", false, "RAV4", 100, "Cooler - YouTube - Google Chrome", "RAV4")]
     [InlineData("RAV4", false, "FiiO", 200, "Cooler - YouTube - Google Chrome", "FiiO")]
-    [InlineData("RAV4", false, "FiiO", 100, "Mail - Google Chrome|Cooler - YouTube - Google Chrome|Fan - YouTube - Google Chrome", "Cooler")] // the window in front, that's where the mouse is
     public void Knows_which_video_plays(string shown, bool sure, string title, double length, string windows, string expected) =>
         Assert.Equal(expected, YouTube.Playing(title, length, new(shown, "a", 100, null, Colors.Red), sure, true, windows.Split('|')));
 
@@ -204,7 +205,15 @@ public sealed class MusicTests
         Assert.Equal("Song", YouTube.Playing("Song", 100, null, false, true, windows)); // the first thing it sees
         Assert.Equal("Song 2", YouTube.Playing("Song 2", 0, new("Song 1", "a", 0, null, Colors.Red), false, true, windows)); // a radio station
         Assert.Equal("Live", YouTube.Playing("B", 0, new("Live", "a", 0, null, Colors.Red), true, true, ["Live - YouTube - Google Chrome"]));
+        Assert.Equal("Live", YouTube.Playing("B", 0, new("Live", "a", 0, null, Colors.Red), true, true, ["Mail - Google Chrome"]));
     }
+
+    [Theory]
+    [InlineData("Mail - Google Chrome|(3) Cooler - YouTube - Google Chrome|Fan - YouTube - Google Chrome", "Cooler")] // that's where the mouse is
+    [InlineData("YouTube - Google Chrome", null)]
+    [InlineData("Song - YouTube Music - Google Chrome", null)]
+    [InlineData("", null)]
+    public void The_video_page_in_front(string windows, string? expected) => Assert.Equal(expected, YouTube.Front(windows.Split('|')));
 
     [Theory]
     [InlineData("Chrome", true)]
