@@ -17,7 +17,11 @@ sealed class NowPlaying
     GlobalSystemMediaTransportControlsSession? session, next; // the one that's shown and gets the clicks, and the one whose song is still being read
     string? id; // the app the first one belongs to
     readonly HashSet<GlobalSystemMediaTransportControlsSession> untitled = []; // there's nothing to show of these
-    int reading;
+    string? preview; // the title YouTube gives instead of the one that plays
+    readonly DispatcherTimer previewed = new() { Interval = TimeSpan.FromSeconds(0.5) }; // runs while there is one
+    readonly Dictionary<string, (Track? Track, string? Preview)> left = []; // what the other players had when it went on to the next one
+    int reading, read; // the newest song that's being read, and the last one that was
+    long newLength = long.MinValue / 2; // when another length came without another title, in milliseconds
     double? seekTo;
     bool seeking, turning;
     double turns;
@@ -27,7 +31,12 @@ sealed class NowPlaying
     /// <summary>Its volume in the Windows mixer, 0 to 1, after <see cref="TurnVolume"/>.</summary>
     public event Action<double?>? VolumeChanged;
 
-    public NowPlaying(Player player) => this.player = player;
+    public NowPlaying(Player player)
+    {
+        this.player = player;
+        // After a click on that video the window gets its title half a second later than Windows does.
+        previewed.Tick += (_, _) => { if (read == reading && YouTube.Shows(preview!, WindowTitles())) _ = ReadTrack(session!, id!); };
+    }
 
     public async Task Start()
     {
@@ -49,6 +58,8 @@ sealed class NowPlaying
         return order.Select(Find).FirstOrDefault(i => i >= 0, list.FindIndex(p => p.Playing == playing));
     }
 
+    static string[] WindowTitles() => [.. Native.TitledWindows().Select(w => w.Title)];
+
     /// <summary>In seconds. A livestream in Chrome ends just before it starts.</summary>
     public static double Length(TimeSpan end) => Math.Max(0, end.TotalSeconds);
 
@@ -56,8 +67,8 @@ sealed class NowPlaying
     void FindSessions()
     {
         if (Ask(manager!.GetSessions) is not { } now) return;
-        foreach (var (s, _) in all) Ask(() => { s.MediaPropertiesChanged -= OnTrack; s.PlaybackInfoChanged -= OnPlayback; return s; });
-        all = [.. now.Select(s => (s, Ask(() => { s.MediaPropertiesChanged += OnTrack; s.PlaybackInfoChanged += OnPlayback; return s.SourceAppUserModelId; })!)).Where(s => s.Item2 != null)];
+        foreach (var (s, _) in all) Ask(() => { s.MediaPropertiesChanged -= OnTrack; s.PlaybackInfoChanged -= OnPlayback; s.TimelinePropertiesChanged -= OnTimeline; return s; });
+        all = [.. now.Select(s => (s, Ask(() => { s.MediaPropertiesChanged += OnTrack; s.PlaybackInfoChanged += OnPlayback; s.TimelinePropertiesChanged += OnTimeline; return s.SourceAppUserModelId; })!)).Where(s => s.Item2 != null)];
         untitled.Clear();
         next = null;
         Follow();
@@ -71,6 +82,7 @@ sealed class NowPlaying
         if (at < 0)
         {
             (session, next, id) = (null, null, null);
+            Ignore(null);
             if (player.Track == null) return;
             (player.Track, player.Playing) = (null, false);
             Changed?.Invoke();
@@ -91,6 +103,7 @@ sealed class NowPlaying
         else if ((s == session && next == null || s == next) && Array.Find(all, x => x.Session == s) is { Id: { } app }) _ = ReadTrack(s, app);
     });
     void OnPlayback(GlobalSystemMediaTransportControlsSession s, PlaybackInfoChangedEventArgs e) => dispatcher.BeginInvoke(Follow);
+    void OnTimeline(GlobalSystemMediaTransportControlsSession s, TimelinePropertiesChangedEventArgs e) => dispatcher.BeginInvoke(() => { if (s == session && Ask(s.GetTimelineProperties) is { } time) ReadLength(time); });
 
     void ReadPlayback()
     {
@@ -107,6 +120,7 @@ sealed class NowPlaying
     async Task ReadTrack(GlobalSystemMediaTransportControlsSession from, string app)
     {
         int mine = ++reading;
+        bool another = Environment.TickCount64 - newLength < 500; // a hovered video has no length, so this is one that starts
         if (from != session) next = from;
         GlobalSystemMediaTransportControlsSessionMediaProperties? about = null;
         GlobalSystemMediaTransportControlsSessionTimelineProperties? time = null;
@@ -119,15 +133,28 @@ sealed class NowPlaying
             time = Ask(from.GetTimelineProperties);
         }
         catch (Exception e) when (Expected(e)) { } // it closed or went on to the next track in the middle of this, and says so with another event
-        if (mine != reading || from != session && from != next) return;
+        if (mine != reading) return;
+        read = mine;
+        if (from != session && from != next) return;
         next = null; // if it couldn't be read, the next event tries again
         if (about == null || time == null) return;
         if (about.Title.Length == 0) { untitled.Add(from); Follow(); return; }
+        if (app != id && id != null) left[id] = (player.Track, preview);
+        var (had, ignored) = app == id ? (player.Track, preview) : left.GetValueOrDefault(app);
+        var kept = had is { } shown && !another && YouTube.IsPreview(shown, about.Title, Length(time.EndTime), ignored, WindowTitles()) ? shown : null;
+        Ignore(kept != null ? about.Title : null);
         (session, id) = (from, app);
         ReadPlayback();
         string artist = AppleMusic.Is(app) ? AppleMusic.Split(about.Artist).Artist : about.Artist;
-        player.Change(new(about.Title, artist, Length(time.EndTime), cover?.Item1, cover?.Accent ?? Cover.Accent([])), time.Position.TotalSeconds, Age(time.LastUpdatedTime, DateTimeOffset.Now) ?? 0);
+        var track = kept != null ? kept with { Length = Length(time.EndTime) } : new(about.Title, artist, Length(time.EndTime), cover?.Item1, cover?.Accent ?? Cover.Accent([]));
+        player.Change(track, time.Position.TotalSeconds, Age(time.LastUpdatedTime, DateTimeOffset.Now) ?? 0);
         Changed?.Invoke();
+    }
+
+    void Ignore(string? title)
+    {
+        preview = title;
+        previewed.IsEnabled = title != null;
     }
 
     static async Task<(System.Windows.Media.ImageSource, System.Windows.Media.Color)?> ReadCover(Windows.Storage.Streams.IRandomAccessStreamReference from)
@@ -147,8 +174,19 @@ sealed class NowPlaying
     {
         if (session == null || Ask(session.GetTimelineProperties) is not { } time || Age(time.LastUpdatedTime, DateTimeOffset.Now) is not { } age) return;
         player.Report(time.Position.TotalSeconds, age);
+        ReadLength(time);
+    }
+
+    void ReadLength(GlobalSystemMediaTransportControlsSessionTimelineProperties time)
+    {
+        if (read != reading) return; // the song that's being read brings its own
         // after skipping while paused it doesn't tell the length until it plays
-        if (player.Track is { } t && Length(time.EndTime) is > 0 and var length && length != t.Length) { player.Track = t with { Length = length }; Changed?.Invoke(); }
+        if (player.Track is not { } t || Length(time.EndTime) is not (> 0 and var length) || length == t.Length) return;
+        bool same = YouTube.SameLength(length, t.Length);
+        if (preview != null && !same) { _ = ReadTrack(session!, id!); return; } // the video that was pointed at plays now
+        if (!same) newLength = Environment.TickCount64;
+        player.Track = t with { Length = length };
+        Changed?.Invoke();
     }
 
     /// <summary>The button changes right away, and back if the player doesn't do it.</summary>
