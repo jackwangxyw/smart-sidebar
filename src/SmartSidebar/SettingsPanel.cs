@@ -28,7 +28,7 @@ sealed class SettingsPanel : Panel
     readonly Canvas rows = new() { Width = Inner, Height = RowHeight * Names.Length };
     readonly Dictionary<ItemId, Switch> items = [];
     readonly StackPanel folders = new();
-    readonly TextBlock notice = Small();
+    readonly TextBlock notice = Small(), usageProblem = Small();
     Settings settings = new();
     ItemId? dragged;
 
@@ -74,7 +74,7 @@ sealed class SettingsPanel : Panel
         var more = new Dictionary<ItemId, int>
         {
             [ItemId.Music] = Page("Music", false, Field("Mouse wheel", wheel)),
-            [ItemId.Claude] = Page("Claude usage", false, claudeCode),
+            [ItemId.Claude] = Page("Claude usage", false, claudeCode, usageProblem),
             [ItemId.Shelf] = Page("Shelf", false, downloads, screenshots, folders, add),
             [ItemId.Timer] = Page("Timer", false, Field("When time's up, ring for", ring), sound),
         };
@@ -118,6 +118,7 @@ sealed class SettingsPanel : Panel
     public bool Startup { set => startup.On = value; }
     public bool ClaudeCode { set => claudeCode.On = value; }
     public string Notice { set => notice.Text = value; }
+    public string UsageProblem { set => usageProblem.Text = value; }
 
     static TextBlock Label(string text) { var t = Ui.Text(13, 16, Ui.Regular, Ui.Dim, text); t.Margin = new(0, 0, 0, 7); return t; }
 

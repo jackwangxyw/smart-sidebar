@@ -40,7 +40,7 @@ public sealed class Motion
     bool missed; // the timer rang while the bar was hidden
     (double W, double A, double B)? grace; // where a bubble was before it shrank away from under the mouse
     double? lockV; // opened by an alert: stay on its bubble until the mouse really moves
-    Alert claude;
+    Alert message, warning; // from Claude: finished or needs you, and the limits
     bool hidden, settings, big, full;
     double settingsAt, pocketV, ballX, ballV, ballRest, gulp = -1;
     int kicks;
@@ -110,13 +110,20 @@ public sealed class Motion
         }
     }
 
-    public Alert Showing => ringTime != null ? Alert.Timer : claude;
+    public Alert Showing => ringTime != null ? Alert.Timer : Claude;
+    Alert Claude => message != Alert.None ? message : warning;
 
-    /// <summary>Shows a Claude alert on the bar. With the sidebar open there's nothing to alert about. A ringing timer goes first.</summary>
-    public void Raise(Alert alert) { if (!Open) (claude, claudeTime) = (alert, double.NaN); }
-    public void ClearClaude() => claude = Alert.None;
-    public void ClearMessage() { if (claude is Alert.Done or Alert.Ask) claude = Alert.None; }
-    public void ClearUsage() { if (claude is Alert.High or Alert.Out) claude = Alert.None; }
+    /// <summary>Shows a Claude alert on the bar. A ringing timer goes first, then a message, and a limit warning stays until the usage was looked at.</summary>
+    public void Raise(Alert alert)
+    {
+        var before = Claude;
+        if (alert is Alert.High or Alert.Out) warning = alert;
+        else if (Open) return; // nothing to tell somebody who's looking
+        else (message, before) = (alert, Alert.None); // the same one again starts over
+        if (Claude != before) claudeTime = double.NaN;
+    }
+    public void ClearMessage() { if (message != Alert.None) (message, claudeTime) = (Alert.None, double.NaN); }
+    public void ClearUsage() => warning = Alert.None;
 
     public void Ring()
     {
@@ -263,12 +270,13 @@ public sealed class Motion
         if (ringTime is double.NaN) (ringTime, ringMouse) = (now, Mouse);
         if (claudeTime is double.NaN) claudeTime = now;
         Sense();
+        if (Open && Hover == ClaudeItem) warning = Alert.None; // the usage is right there
         Place();
         for (double left = seconds; left > 1e-5; left -= Tick) Step(Math.Min(left, Tick));
         UpdateGear();
     }
 
-    void StopRinging() { ringTime = null; if (claude != Alert.None) claudeTime = now; } // the Claude alert starts over once it can be seen
+    void StopRinging() { ringTime = null; if (Claude != Alert.None) claudeTime = now; } // the Claude alert starts over once it can be seen
 
     bool Within(double w, double a, double b, double margin) =>
         Mouse is { } m && m.U <= w + margin && m.V >= a - margin && m.V <= b + margin;
@@ -295,7 +303,7 @@ public sealed class Motion
             {
                 Hover = Showing == Alert.Timer ? TimerItem : ClaudeItem;
                 lockV = Mouse!.Value.V;
-                if (Showing == Alert.Timer) StopRinging(); else claude = Alert.None;
+                if (Showing == Alert.Timer) StopRinging(); else ClearMessage();
             }
         }
         bool inStrip = InStrip(6), inBubble = Active != null && InBubble(6);

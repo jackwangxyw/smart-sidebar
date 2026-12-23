@@ -30,12 +30,12 @@ sealed record Limits(Limits.Window? Five, Limits.Window? Week, DateTimeOffset At
     static DateTimeOffset? Time(double? unixSeconds) => unixSeconds is > 0 and < 2.5e11 ? DateTimeOffset.UnixEpoch.AddSeconds(unixSeconds.Value) : null;
     static Window? Make(double? used, double? resets) => used is { } u && Time(resets) is { } r ? new(u, r) : null;
 
-    /// <returns>Null when there's nothing usable in it.</returns>
+    /// <returns>Null when it's damaged. Without windows none is running.</returns>
     public static Limits? FromClaude(string json)
     {
         if (Read<ClaudeFile>(json) is not { } file || Time(file.At) is not { } at) return null;
         var (five, week) = (Make(file.Five?.Used, file.Five?.Resets), Make(file.Week?.Used, file.Week?.Resets));
-        return five == null && week == null ? null : new(five, week, at);
+        return five == null && week == null && (file.Five ?? file.Week) != null ? null : new(five, week, at);
     }
 
     /// <summary>Takes the last line that has limits in it.</summary>
@@ -63,11 +63,14 @@ sealed record Limits(Limits.Window? Five, Limits.Window? Week, DateTimeOffset At
     static string Long(TimeSpan t) => t.TotalDays >= 1 ? $"{(int)t.TotalDays}d" : t.TotalHours >= 1 ? $"{(int)t.TotalHours}h" : $"{(int)t.TotalMinutes}m";
     static string Left(TimeSpan t) => t.TotalHours >= 1 ? $"{(int)t.TotalHours}h {t.Minutes}m" : $"{Math.Max(1, (int)t.TotalMinutes)}m";
 
+    /// <summary>How long until it's worth asking again. More often when a warning is near, but Claude Code gives the same answer for a minute.</summary>
+    public static TimeSpan AskAgain(Limits? known, DateTimeOffset now) => TimeSpan.FromSeconds(known?.Five is { Percent: >= 80 and < 100 } five && five.Resets > now ? 75 : 300);
+
     /// <param name="before">Null when nothing was known, so starting up never warns.</param>
     public static Alert Warning(Limits? before, Limits now, DateTimeOffset time)
     {
-        if (before?.Five is not { } old || now.Five is not { } five || five.Resets <= time) return Alert.None;
-        double was = old.Resets > time ? old.Percent : 0; // it has reset since
+        if (before == null || now.Five is not { } five || five.Resets <= time) return Alert.None;
+        double was = before.Five is { } old && old.Resets > time ? old.Percent : 0; // none was running, or it has reset since
         return five.Percent >= 100 && was < 100 ? Alert.Out : five.Percent >= High && was < High ? Alert.High : Alert.None;
     }
 }

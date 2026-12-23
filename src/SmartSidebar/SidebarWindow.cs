@@ -148,12 +148,11 @@ sealed class SidebarWindow : Window
     public void Raise(Alert alert) { if (settings.IsOn(ItemId.Claude)) motion.Raise(alert); Wake(); }
     public void ClearUsageAlert() { motion.ClearUsage(); Wake(); }
 
-    /// <summary>The user is looking at Claude, so it has nothing left to tell.</summary>
-    /// <param name="warnings">Also the ones about limits.</param>
-    public void ClearClaude(bool warnings = true)
+    /// <summary>The user is looking at Claude, so it has nothing left to tell. That doesn't show the usage, so a limit warning stays.</summary>
+    public void ClearClaude()
     {
         View.Claude.Message(null, default);
-        if (warnings) motion.ClearClaude(); else motion.ClearMessage();
+        motion.ClearMessage();
         Arrange();
     }
 

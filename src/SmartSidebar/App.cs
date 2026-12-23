@@ -24,7 +24,11 @@ sealed class App : Application
     bool claudeRuns, codexRuns, looking, measuring, unsaved;
     readonly Waiting waiting = new(Native.IsWindow, Native.Runs, Seconds);
     readonly DispatcherTimer attention = new(); // runs while Claude is waiting
+    readonly DispatcherTimer askAgain = new() { Interval = Limits.AskAgain(null, default) };
     readonly DispatcherTimer comeback = new() { Interval = TimeSpan.FromSeconds(3) }; // runs while Claude or Codex is pinned but not running
+
+    double asked = double.NegativeInfinity;
+    bool asking;
 
     static double Seconds() => Stopwatch.GetElapsedTime(0).TotalSeconds;
 
@@ -40,7 +44,7 @@ sealed class App : Application
         panel.Quit += Shutdown;
         bar.View.GearClicked += () => { panel.Startup = Autostart.On; panel.ClaudeCode = ClaudeCode.On; }; // both can be changed elsewhere too
         panel.StartupChanged += on => { Autostart.On = on; panel.Startup = on; };
-        panel.ClaudeCodeChanged += on => { panel.Notice = ClaudeCode.Turn(on) ?? ""; panel.ClaudeCode = ClaudeCode.On; };
+        panel.ClaudeCodeChanged += on => { panel.Notice = ClaudeCode.Turn(on) ?? ""; panel.ClaudeCode = ClaudeCode.On; AskUsage(0); };
         panel.AddFolder += AddFolder;
 
         music = new(player);
@@ -66,6 +70,8 @@ sealed class App : Application
         bar.FrontChanged += front => { if (waiting.In(front)) Seen(); };
         attention.Tick += (_, _) => Attend();
         comeback.Tick += (_, _) => LookForApps();
+        askAgain.Tick += (_, _) => LookForApps();
+        askAgain.Start();
         limitReset.Tick += (_, _) => { limitReset.Stop(); ShowLimits(); };
 
         shelf.Changed += bar.ShowShelf;
@@ -147,6 +153,19 @@ sealed class App : Application
         codex = newCodex ?? codex;
         looking = false;
         ShowLimits();
+        if (claudeRuns) AskUsage(askAgain.Interval.TotalSeconds - 10); // the timer isn't exact
+    }
+
+    /// <summary>The desktop app and claude.ai don't report what they use, so ask for it now and then while Claude is open.</summary>
+    /// <param name="apart">Not again within this many seconds.</param>
+    async void AskUsage(double apart)
+    {
+        if (asking || Seconds() - asked < apart || !bar.Settings.IsOn(ItemId.Claude)) return;
+        asking = true;
+        asked = Seconds();
+        askAgain.Stop(); askAgain.Start();
+        bar.View.Settings.UsageProblem = await Task.Run(async () => ClaudeCode.On ? await ClaudeCode.SaveUsage(quitting.Token) : null) ?? "";
+        asking = false;
     }
 
     void ReadLimits()
@@ -166,6 +185,8 @@ sealed class App : Application
         bar.ShowUsage(ItemId.Claude, claudeRuns || waiting.Any ? usage : null);
         bar.ShowUsage(ItemId.Codex, codexRuns ? codex?.Show(now) ?? new(null, null, "") : null);
         comeback.IsEnabled = bar.PinnedAway;
+        var next = Limits.AskAgain(claude, now);
+        if (askAgain.Interval != next) askAgain.Interval = next; // setting it starts over
         limitReset.Stop();
         if (claude?.Five is { } five && five.Resets > now) { limitReset.Interval = five.Resets - now + TimeSpan.FromSeconds(1); limitReset.Start(); }
     }
@@ -200,6 +221,7 @@ sealed class App : Application
         ShowLimits();
         Tell(e);
         Attend();
+        if (e.Done) AskUsage(60);
     }
 
     void Tell(ClaudeEvent e) => bar.Tell(e.Done ? Alert.Done : Alert.Ask, e.Text);
@@ -216,18 +238,17 @@ sealed class App : Application
         nint window = Native.GetForegroundWindow();
         Native.GetCursorPos(out var mouse);
         bool noticed = waiting.Noticed(window, Native.WindowUnder(mouse), Native.LastInput(), (mouse.X, mouse.Y), Native.AnyPressed());
-        if (noticed && !bar.IsMouseOver) { Seen(went: false); return; } // what's done on the sidebar isn't done there
+        if (noticed && !bar.IsMouseOver) { Seen(); return; } // what's done on the sidebar isn't done there
         attention.Interval = TimeSpan.FromSeconds(waiting.In(window) ? 0.2 : 3);
         attention.Start();
     }
 
-    // Going to a Claude window clears everything Claude had to say.
-    /// <param name="went">False when that window was in front all along, so a limit warning can be news.</param>
-    void Seen(bool went = true)
+    // Going to a Claude window clears everything its sessions had to say.
+    void Seen()
     {
         attention.Stop();
         waiting.Clear();
-        bar.ClearClaude(went);
+        bar.ClearClaude();
         ShowLimits();
     }
 

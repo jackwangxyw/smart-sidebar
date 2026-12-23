@@ -41,7 +41,7 @@ public class MotionTests
                     case "settings": m.Settings = !m.Settings; break;
                     case "flip": m.Hidden = flip = true; break;
                     case "signal": if (act.Arg == "timer") m.Ring(); else m.Raise(Enum.Parse<Alert>(act.Arg, true)); break;
-                    case "seen": m.ClearClaude(); break;
+                    case "seen": m.ClearMessage(); m.ClearUsage(); break;
                     case "timer": m.TimerRunning = act.Arg == "1"; timer = 600; break;
                     case "carry": m.Carrying = act.Arg == "1"; break;
                     case "drop": m.Drop(); break;
@@ -269,7 +269,7 @@ public class MotionTests
     public void Going_to_Claude_clears_its_alert_but_not_the_timer()
     {
         var m = Start();
-        m.Raise(Alert.Ask); m.Ring(); m.ClearClaude();
+        m.Raise(Alert.Ask); m.Ring(); m.ClearMessage();
         Run(m, 1, null);
         Assert.Equal(Alert.Timer, m.Showing);
         Run(m, 16, null);
@@ -277,7 +277,7 @@ public class MotionTests
         m.Raise(Alert.Done); m.ClearUsage();
         Assert.Equal(Alert.Done, m.Showing); // a limit reset only clears the limit warnings
         m.Raise(Alert.High); m.ClearUsage();
-        Assert.Equal(Alert.None, m.Showing);
+        Assert.Equal(Alert.Done, m.Showing); // nobody saw it yet
     }
 
     [Fact]
@@ -386,7 +386,69 @@ public class MotionTests
     {
         var m = Start();
         m.Raise(Alert.High); m.ClearMessage(); Assert.Equal(Alert.High, m.Showing);
-        m.Raise(Alert.Ask); m.ClearMessage(); Assert.Equal(Alert.None, m.Showing);
+        m.Raise(Alert.Ask); Assert.Equal(Alert.Ask, m.Showing);
+        m.ClearMessage(); Assert.Equal(Alert.High, m.Showing);
+        m.ClearUsage(); Assert.Equal(Alert.None, m.Showing);
+    }
+
+    [Theory, InlineData(Alert.Done, Alert.High), InlineData(Alert.Ask, Alert.Out)]
+    public void A_limit_warning_comes_back_after_a_message(Alert message, Alert warning)
+    {
+        foreach (bool warningFirst in new[] { true, false })
+        {
+            var m = Start();
+            m.Raise(warningFirst ? warning : message); Run(m, 1, null);
+            m.Raise(warningFirst ? message : warning); Run(m, 1.7, null);
+            Assert.Equal(message, m.Showing);
+            m.ClearMessage(); Run(m, 0.01, null);
+            Assert.Equal(warning, m.Showing);
+            Assert.InRange(m.Pill().DrainOpacity, 0, 0.2); // its flash starts over
+        }
+    }
+
+    [Fact]
+    public void Out_replaces_high()
+    {
+        var m = Start();
+        m.Raise(Alert.High); m.Raise(Alert.Out); Assert.Equal(Alert.Out, m.Showing);
+        m.ClearUsage(); Assert.Equal(Alert.None, m.Showing);
+    }
+
+    [Fact]
+    public void Hovering_the_bar_shows_the_usage_and_ends_both()
+    {
+        var m = Start();
+        m.Raise(Alert.High); m.Raise(Alert.Done);
+        Run(m, 1, new(1, 720));
+        Assert.Equal((true, 1, Alert.None), (m.Open, m.Hover, m.Showing));
+        Run(m, 2, null);
+        Assert.Equal((false, Alert.None), (m.Open, m.Showing));
+    }
+
+    [Fact]
+    public void A_limit_warning_that_comes_while_its_open_waits_until_it_closes()
+    {
+        var m = Start();
+        Run(m, 1, new(1, 720));
+        Run(m, 0.5, new(30, m.Items[3].Y.X));
+        Assert.Equal((true, 3), (m.Open, m.Hover));
+        m.Raise(Alert.High); m.Raise(Alert.Done);
+        Run(m, 2, null);
+        Assert.Equal((false, Alert.High), (m.Open, m.Showing)); // but nobody needs to hear that Claude finished
+    }
+
+    [Fact]
+    public void A_limit_warning_ends_when_the_usage_is_looked_at()
+    {
+        var m = Start();
+        Run(m, 1, new(1, 720));
+        Run(m, 0.5, new(30, m.Items[3].Y.X));
+        m.Raise(Alert.High);
+        Run(m, 0.5, new(30, m.Items[1].Y.X));
+        Assert.Equal((1, Alert.None), (m.Hover, m.Showing));
+        m.Raise(Alert.Out); // with it still open there
+        Run(m, 2, null);
+        Assert.Equal(Alert.None, m.Showing);
     }
 
     [Fact]
@@ -439,7 +501,7 @@ public class MotionTests
         m.Raise(Alert.High);
         Run(m, 3, null);
         Assert.Equal(TimeSpan.FromMilliseconds(33), m.NextFrame);
-        m.ClearClaude();
+        m.ClearUsage();
         Run(m, 3, null);
         Assert.Null(m.NextFrame);
         m.Carrying = true;
@@ -471,7 +533,7 @@ public class MotionTests
         Assert.InRange(empty, 29, 31);
         Assert.InRange(longest, 0, 0.2);
         Assert.Equal(TimeSpan.FromMilliseconds(16), m.NextFrame);
-        m.ClearClaude();
+        m.ClearMessage();
         Run(m, 3, null);
         Assert.Null(m.NextFrame);
     }

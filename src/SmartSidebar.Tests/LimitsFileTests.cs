@@ -120,4 +120,131 @@ public sealed class LimitsFileTests
         Assert.True(Reply(Status(6, 44)));
         Assert.Equal((6, 44), Shown);
     }
+
+    // ---------- answers from ClaudeUsage: how it is right now, and when that was ----------
+
+    bool Answer(double at, (double Used, double Resets)? five, (double Used, double Resets)? week, string? account = "me")
+    {
+        var limits = new JsonObject();
+        if (five is { } f) limits["five_hour"] = new JsonObject { ["used_percentage"] = f.Used, ["resets_at"] = f.Resets };
+        if (week is { } w) limits["seven_day"] = new JsonObject { ["used_percentage"] = w.Used, ["resets_at"] = w.Resets };
+        if (LimitsFile.Update(file, limits, account, at, Math.Max(at, now)) is not { } to) return false;
+        file = to;
+        return true;
+    }
+    double At => (double)JsonNode.Parse(file!)!["at"]!;
+
+    [Fact]
+    public void An_answer_counts_even_without_a_file()
+    {
+        Assert.True(Answer(2000, (55.8, 5000), (7.4, 9000)));
+        Assert.Equal((55.8, 7.4), Shown);
+        Assert.Equal(2000, At);
+    }
+
+    [Fact]
+    public void The_same_numbers_again_make_them_new_again()
+    {
+        Reply(Status(40, 20));
+        Assert.True(Answer(2000, (40, 5000), (20, 9000)));
+        Assert.Equal((40, 20), Shown);
+        Assert.Equal(2000, At);
+    }
+
+    // Without a connection Claude Code answers with what it got last time.
+    [Fact]
+    public void An_answer_older_than_what_we_have_is_ignored()
+    {
+        Reply(Status(40, 20)); // at 1001
+        Assert.False(Answer(1000, (90, 5000), (80, 9000)));
+        Assert.False(Answer(1001, (90, 5000), (80, 9000)));
+        Assert.Equal((40, 20), Shown);
+    }
+
+    [Fact]
+    public void A_limit_reset_shows_before_the_next_message()
+    {
+        Reply(Status(60, 98));
+        Assert.True(Answer(2000, null, (0, 9000)));
+        Assert.Equal((null, 0), Shown);
+        Assert.False(Reply(Status(60, 98))); // an idle session from before it
+        Assert.Equal((null, 0), Shown);
+        Assert.True(Reply(Status(1, 0, fiveResets: 7000))); // the first message after it
+        Assert.Equal((1, 0), Shown);
+    }
+
+    [Fact]
+    public void A_limit_reset_that_keeps_the_end_times_stays()
+    {
+        Reply(Status(95, 98));
+        Assert.True(Answer(2000, (3, 5000), (0, 9000)));
+        Assert.False(Reply(Status(95, 98)));
+        Assert.Equal((3, 0), Shown);
+        Assert.True(Answer(3000, (6, 5000), (1, 9000)));
+        Assert.Equal((6, 1), Shown);
+        Assert.False(Reply(Status(95, 98)));
+        Assert.True(Reply(Status(1, 2, fiveResets: 23000)));
+        Assert.Equal((1, 2), Shown);
+    }
+
+    [Fact]
+    public void A_new_week_isnt_a_limit_reset()
+    {
+        Reply(Status(40, 98));
+        Assert.True(Answer(2000, (41, 5000), (0, 19000)));
+        Assert.True(Reply(Status(43, 1, weekResets: 19000)));
+        Assert.Equal((43, 1), Shown);
+    }
+
+    [Fact]
+    public void Another_account_can_sign_in_after_a_limit_reset()
+    {
+        Reply(Status(60, 98));
+        Answer(2000, null, (0, 9000));
+        Assert.True(Reply(Status(20, 30, 4000, 8000), "other"));
+        Assert.Equal((20, 30), Shown);
+    }
+
+    [Fact]
+    public void Numbers_from_when_the_clock_was_ahead_dont_win()
+    {
+        now = 90000;
+        Reply(Status(40, 20));
+        now = 1000;
+        Assert.True(Answer(1000, (50, 5000), (21, 9000)));
+        Assert.Equal((50, 21), Shown);
+        Assert.Equal(1000, At);
+    }
+
+    // The status line can be a moment ahead. Going back from 90 to 89.8 would warn a second time.
+    [Fact]
+    public void An_answer_that_lags_a_little_doesnt_go_back()
+    {
+        Reply(Status(90, 20));
+        Assert.True(Answer(2000, (89.8, 5000), (19.5, 9000)));
+        Assert.Equal((90, 20), Shown);
+        Assert.True(Answer(3000, (88, 5000), (20.4, 9000)));
+        Assert.Equal((88, 20.4), Shown);
+        Assert.True(Answer(4000, (87.9, 5001), (20.4, 9000))); // another window
+        Assert.Equal((87.9, 20.4), Shown);
+    }
+
+    [Fact]
+    public void The_status_line_goes_on_from_an_answer()
+    {
+        Answer(900, (55.8, 5000), (7.4, 9000));
+        Assert.False(Reply(Status(55, 7))); // rounded down
+        Assert.True(Reply(Status(56, 7)));
+        Assert.Equal((56, 7), Shown); // the week shows as 7% either way
+    }
+
+    [Fact]
+    public void An_answer_for_another_account_starts_over()
+    {
+        Reply(Status(90, 80));
+        Assert.True(Answer(500, (5, 6000), (7, 9500), "other")); // when the other account's numbers came doesn't matter
+        Assert.Equal((5, 7), Shown);
+        Assert.False(Reply(Status(95, 85), "other")); // an idle session that still has the first account's numbers
+        Assert.Equal((5, 7), Shown);
+    }
 }

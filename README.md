@@ -34,7 +34,7 @@ A sidebar for Windows that stays out of the way until you need it.
 Needs Windows 10 (version 2004) or later and the
 [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
 
-Run `smart-sidebar-0.1.2-setup.exe` from the [releases](../../releases). It installs for your user only and doesn't
+Run `smart-sidebar-0.1.3-setup.exe` from the [releases](../../releases). It installs for your user only and doesn't
 ask for administrator rights. It isn't signed, so Windows may warn about it.
 
 To see Claude usage and alerts, open the settings (the gear at the end of the
@@ -44,8 +44,9 @@ This adds two hooks and a status line to Claude Code's `settings.json`. Turning 
 ## Known limitations
 - Currently Windows only, if there's enough demand I'll make a Linux version.
 - Music needs a player that uses Windows' media controls. VLC 3 doesn't.
-- Claude's usage numbers come from Claude Code, so they only update while you use
-  it.
+- Claude's usage numbers come from Claude Code, so it has to be installed and signed
+  in. They include the desktop app and claude.ai, and update every 5 minutes while
+  Claude is open, more often close to the 5-hour limit.
 - When a window is maximized, the bar covers a few pixels of its scrollbar.
 - Please report any bugs/feature requests in GitHub issues.
 

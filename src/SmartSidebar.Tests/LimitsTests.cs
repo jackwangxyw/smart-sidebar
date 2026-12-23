@@ -36,6 +36,9 @@ public sealed class LimitsTests
         Assert.Equal(new Usage(null, 23, ""), Limits.FromClaude("""{"seven_day": {"used_percentage": 23, "resets_at": 1798228800}, "at": 1797733000}""")!.Show(Now));
     }
 
+    [Fact]
+    public void No_window_running_is_known_too() => Assert.Equal(new Usage(null, null, ""), Limits.FromClaude("""{"account": "me", "at": 1797733000}""")!.Show(Now));
+
     [Theory]
     [InlineData(299, "4h 59m left"), InlineData(60, "1h 0m left"), InlineData(59.5, "59m left"), InlineData(0.5, "1m left")]
     public void Time_left(double minutes, string note) => Assert.Equal(note, Limits.FromClaude(Claude(1, minutes, 1, 9000))!.Show(Now).Note);
@@ -81,6 +84,14 @@ public sealed class LimitsTests
     public void Warnings(double? before, double now, Alert alert) =>
         Assert.Equal(alert, Limits.Warning(before is { } b ? Limits.FromClaude(Claude(b, 100, 1, 9000, -1)) : null, Limits.FromClaude(Claude(now, 100, 1, 9000))!, Now));
 
+    [Theory]
+    [InlineData(79.9, 100, 300), InlineData(80, 100, 75), InlineData(99.9, 100, 75), InlineData(100, 100, 300), InlineData(95, -1, 300)] // used up, or over already: nothing to warn about soon
+    public void Asks_more_often_close_to_the_limit(double percent, double minutes, double seconds) =>
+        Assert.Equal(TimeSpan.FromSeconds(seconds), Limits.AskAgain(Limits.FromClaude(Claude(percent, minutes, 1, 9000)), Now));
+
+    [Fact]
+    public void Asks_now_and_then_when_nothing_is_known() => Assert.Equal(TimeSpan.FromSeconds(300), Limits.AskAgain(null, Now));
+
     [Fact]
     public void Warnings_after_a_reset_start_from_zero()
     {
@@ -88,6 +99,10 @@ public sealed class LimitsTests
         Assert.Equal(Alert.None, Limits.Warning(old, Limits.FromClaude(Claude(4, 299, 1, 9000))!, Now));
         Assert.Equal(Alert.High, Limits.Warning(old, Limits.FromClaude(Claude(92, 200, 1, 9000))!, Now));
         Assert.Equal(Alert.None, Limits.Warning(Limits.FromClaude(Claude(50, 10, 1, 9000)), old!, Now)); // the new one is over already
+        var none = Limits.FromClaude("""{"seven_day": {"used_percentage": 23, "resets_at": 1798228800}, "at": 1797733000}"""); // no 5-hour window was running
+        Assert.Equal(Alert.High, Limits.Warning(none, Limits.FromClaude(Claude(92, 200, 1, 9000))!, Now));
+        Assert.Equal(Alert.Out, Limits.Warning(none, Limits.FromClaude(Claude(100, 200, 1, 9000))!, Now));
+        Assert.Equal(Alert.None, Limits.Warning(none, Limits.FromClaude(Claude(4, 299, 1, 9000))!, Now));
     }
 }
 

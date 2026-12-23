@@ -9,7 +9,7 @@ using static SmartSidebar.LimitsFile;
 namespace SmartSidebar;
 
 /// <summary>
-/// Claude Code's settings start this program for its messages (--hook) and as its status line (--statusline), the only place that gets the usage limits.
+/// Claude Code's settings start this program for its messages (--hook) and as its status line (--statusline), which gets the usage limits with every reply.
 /// There can be just one status line, so the one that was there before is remembered and still shown.
 /// </summary>
 static class ClaudeCode
@@ -160,6 +160,21 @@ static class ClaudeCode
     static string? Bash => new[] { Environment.GetEnvironmentVariable("CLAUDE_CODE_GIT_BASH_PATH"), Installed("HKEY_CURRENT_USER"), Installed("HKEY_LOCAL_MACHINE") }.FirstOrDefault(File.Exists);
     static string? Installed(string root) => Registry.GetValue(root + @"\SOFTWARE\GitForWindows", "InstallPath", null) is string at ? Path.Combine(at, "bin", "bash.exe") : null;
 
+    // ---------- asking it ----------
+
+    /// <summary>Saves the usage limits where the status line does.</summary>
+    /// <returns>What went wrong, or null.</returns>
+    public static async Task<string?> SaveUsage(CancellationToken quit)
+    {
+        if (ClaudeUsage.Find(Home, Environment.GetEnvironmentVariable("PATH")) is not { } exe) return ClaudeUsage.NotFound;
+        string? answer = await ClaudeUsage.Ask(exe, Settings.Data, TimeSpan.FromSeconds(15), quit);
+        if (ClaudeUsage.Read(answer, out var limits) is { } problem) return problem;
+        var own = Own();
+        if (own.Count == 0) return ClaudeUsage.NoAnswer; // somebody has it open right now, so there's no telling how old the answer is
+        LimitsFile.Save(limits!, Account(own), Number((own["cachedUsageUtilization"] as JsonObject)?["fetchedAtMs"]) / 1000); // when it got them. Older versions don't say, and always ask.
+        return null;
+    }
+
     // ---------- started by Claude Code ----------
 
     public static void Hook() => HookPipe.Send(HookPipe.Name, Input(), Environment.GetEnvironmentVariable("CLAUDE_PROJECT_DIR"), Environment.GetEnvironmentVariable("CLAUDE_PID"));
@@ -169,7 +184,7 @@ static class ClaudeCode
     {
         string input = Input();
         using var line = Before(input);
-        LimitsFile.Save(input, Account());
+        LimitsFile.Save(input, Account(Own()));
         line?.WaitForExit();
         return line?.ExitCode ?? 0;
     }
@@ -190,5 +205,7 @@ static class ClaudeCode
         return input.ReadToEnd();
     }
 
-    static string? Account() => Text((LimitsFile.Parse(Read(Path.Combine(Moved ?? Home, ".claude.json")))["oauthAccount"] as JsonObject)?["accountUuid"]);
+    // What Claude Code remembers for itself.
+    static JsonObject Own() => LimitsFile.Parse(Read(Path.Combine(Moved ?? Home, ".claude.json")));
+    static string? Account(JsonObject own) => Text((own["oauthAccount"] as JsonObject)?["accountUuid"]);
 }
