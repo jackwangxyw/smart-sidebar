@@ -13,7 +13,7 @@ sealed class NowPlaying
     readonly Player player;
     readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
     GlobalSystemMediaTransportControlsSessionManager? manager;
-    (GlobalSystemMediaTransportControlsSession Session, string Id)[] all = [];
+    Source[] all = [];
     GlobalSystemMediaTransportControlsSession? session, next; // the one that's shown and gets the clicks, and the one whose song is still being read
     string? id; // the app the first one belongs to
     readonly HashSet<GlobalSystemMediaTransportControlsSession> untitled = []; // there's nothing to show of these
@@ -26,6 +26,20 @@ sealed class NowPlaying
     double? seekTo;
     bool seeking, turning;
     double turns;
+
+    /// <summary>
+    /// A player and what it last said. Windows frees its old answer without a lock when a new one comes, so asking at that moment crashes the sidebar.
+    /// The events of a player come one at a time, each after its answer was swapped: inside them it's safe to ask, anywhere else use what's kept here.
+    /// </summary>
+    sealed class Source(GlobalSystemMediaTransportControlsSession session, string id)
+    {
+        public readonly GlobalSystemMediaTransportControlsSession Session = session;
+        public readonly string Id = id;
+        public GlobalSystemMediaTransportControlsSessionPlaybackInfo? Playback;
+        public GlobalSystemMediaTransportControlsSessionTimelineProperties? Time;
+    }
+
+    Source? Of(GlobalSystemMediaTransportControlsSession? s) => Array.Find(all, x => x.Session == s);
 
     /// <summary>The track, or whether it's playing, changed.</summary>
     public event Action? Changed;
@@ -67,18 +81,23 @@ sealed class NowPlaying
     void FindSessions()
     {
         if (Ask(manager!.GetSessions) is not { } now) return;
-        foreach (var (s, _) in all) Ask(() => { s.MediaPropertiesChanged -= OnTrack; s.PlaybackInfoChanged -= OnPlayback; s.TimelinePropertiesChanged -= OnTimeline; return s; });
-        all = [.. now.Select(s => (s, Ask(() => { s.MediaPropertiesChanged += OnTrack; s.PlaybackInfoChanged += OnPlayback; s.TimelinePropertiesChanged += OnTimeline; return s.SourceAppUserModelId; })!)).Where(s => s.Item2 != null)];
+        foreach (var s in all.Select(x => x.Session).Where(s => !now.Contains(s))) Ask(() => { s.MediaPropertiesChanged -= OnTrack; s.PlaybackInfoChanged -= OnPlayback; s.TimelinePropertiesChanged -= OnTimeline; return s; });
+        all = [.. now.Select(s => Of(s) ?? Meet(s)).OfType<Source>()];
         untitled.Clear();
         next = null;
         Follow();
     }
 
+    // The only time it's asked outside an event: one that's paused may never send any.
+    Source? Meet(GlobalSystemMediaTransportControlsSession s) =>
+        Ask(() => { s.MediaPropertiesChanged += OnTrack; s.PlaybackInfoChanged += OnPlayback; s.TimelinePropertiesChanged += OnTimeline; return s.SourceAppUserModelId; }) is { } app
+            ? new(s, app) { Playback = Ask(s.GetPlaybackInfo), Time = Ask(s.GetTimelineProperties) } : null;
+
     void Follow()
     {
         var titled = all.Where(s => !untitled.Contains(s.Session)).ToArray();
         string? current = Ask(manager!.GetCurrentSession) is { } c ? Ask(() => c.SourceAppUserModelId) : null;
-        int at = Pick([.. titled.Select(s => (s.Id, Ask(s.Session.GetPlaybackInfo) is { } i && Plays(i)))], current, id, Array.FindIndex(titled, s => s.Session == session));
+        int at = Pick([.. titled.Select(s => (s.Id, s.Playback is { } i && Plays(i)))], current, id, Array.FindIndex(titled, s => s.Session == session));
         if (at < 0)
         {
             (session, next, id) = (null, null, null);
@@ -100,14 +119,22 @@ sealed class NowPlaying
     void OnTrack(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e) => dispatcher.BeginInvoke(() =>
     {
         if (untitled.Remove(s)) Follow();
-        else if ((s == session && next == null || s == next) && Array.Find(all, x => x.Session == s) is { Id: { } app }) _ = ReadTrack(s, app);
+        else if ((s == session && next == null || s == next) && Of(s) is { Id: var app }) _ = ReadTrack(s, app);
     });
-    void OnPlayback(GlobalSystemMediaTransportControlsSession s, PlaybackInfoChangedEventArgs e) => dispatcher.BeginInvoke(Follow);
-    void OnTimeline(GlobalSystemMediaTransportControlsSession s, TimelinePropertiesChangedEventArgs e) => dispatcher.BeginInvoke(() => { if (s == session && Ask(s.GetTimelineProperties) is { } time) ReadLength(time); });
+    void OnPlayback(GlobalSystemMediaTransportControlsSession s, PlaybackInfoChangedEventArgs e)
+    {
+        var info = Ask(s.GetPlaybackInfo);
+        dispatcher.BeginInvoke(() => { if (Of(s) is { } from) from.Playback = info; Follow(); });
+    }
+    void OnTimeline(GlobalSystemMediaTransportControlsSession s, TimelinePropertiesChangedEventArgs e)
+    {
+        var time = Ask(s.GetTimelineProperties);
+        dispatcher.BeginInvoke(() => { if (Of(s) is { } from) from.Time = time; if (s == session && time != null) ReadLength(time); });
+    }
 
     void ReadPlayback()
     {
-        if (session == null || Ask(session.GetPlaybackInfo) is not { } info) return;
+        if (Of(session)?.Playback is not { } info) return;
         var c = info.Controls;
         var now = (Plays(info), (c.IsPlaybackPositionEnabled || AppleMusic.Is(id!), c.IsPreviousEnabled, c.IsNextEnabled), info.PlaybackRate is > 0 and var rate ? rate : 1);
         if (now == (player.Playing, player.Can, player.Rate)) return;
@@ -131,7 +158,7 @@ sealed class NowPlaying
             about = await from.TryGetMediaPropertiesAsync();
             try { if (about.Thumbnail != null) cover = await ReadCover(about.Thumbnail); }
             catch (Exception e) when (Expected(e)) { } // the song matters more than its cover
-            time = Ask(from.GetTimelineProperties);
+            time = Of(from)?.Time;
         }
         catch (Exception e) when (Expected(e)) { } // it closed or went on to the next track in the middle of this, and says so with another event
         if (mine != reading) return;
@@ -208,7 +235,7 @@ sealed class NowPlaying
     /// <summary>Catches up with seeking done in the player itself. Only needed while the music bubble can be seen.</summary>
     public void ReadPosition()
     {
-        if (session == null || Ask(session.GetTimelineProperties) is not { } time || Age(time.LastUpdatedTime, DateTimeOffset.Now) is not { } age) return;
+        if (Of(session)?.Time is not { } time || Age(time.LastUpdatedTime, DateTimeOffset.Now) is not { } age) return;
         player.Report(time.Position.TotalSeconds, age);
         ReadLength(time);
     }
