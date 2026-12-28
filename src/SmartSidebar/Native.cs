@@ -34,6 +34,7 @@ static class Native
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name;
     }
     [StructLayout(LayoutKind.Sequential)] struct BitmapInfo { public int Size, Width, Height; public short Planes, Bits; public int Compression, ImageSize, X, Y, Used, Important; }
+    [StructLayout(LayoutKind.Sequential)] struct MouseInput { public nint Type; public int X, Y, Data, Flags, Time; public nint Extra; }
     delegate bool WindowCallback(nint window, nint data);
     delegate bool MonitorCallback(nint monitor, nint dc, nint rect, nint data);
     public delegate void EventCallback(nint hook, uint what, nint window, int item, int child, uint thread, uint time);
@@ -53,6 +54,7 @@ static class Native
     [DllImport("gdi32.dll")] static extern bool DeleteDC(nint dc);
     [DllImport("gdi32.dll")] static extern bool DeleteObject(nint o);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(nint window);
+    [DllImport("user32.dll")] static extern uint SendInput(uint count, in MouseInput input, int size);
     [DllImport("user32.dll")] public static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(nint window, out uint process);
     [DllImport("user32.dll")] static extern nint GetWindowLongPtrW(nint window, int index);
@@ -167,10 +169,13 @@ static class Native
     }
 
     /// <summary>Goes to a window. If it's on another virtual desktop, Windows switches there.</summary>
-    public static void GoTo(nint window)
+    /// <returns>False when Windows refused.</returns>
+    public static bool GoTo(nint window)
     {
         if (IsIconic(window)) ShowWindow(window, 9); // 9 = restore
-        SetForegroundWindow(window);
+        // Windows only lets the program do this that got the last input. A key pressed right after the click went to another one, so the mouse, which is still here, reports once more without moving.
+        SendInput(1, new MouseInput(), Marshal.SizeOf<MouseInput>());
+        return SetForegroundWindow(window);
     }
 
     public static List<Screen> AllScreens()

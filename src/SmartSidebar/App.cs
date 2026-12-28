@@ -66,7 +66,7 @@ sealed class App : Application
             shelf.Refresh();
         };
 
-        bar.View.Claude.Open += () => { var to = waiting.Newest?.Window ?? 0; Seen(); if (to != 0) Native.GoTo(to); };
+        bar.View.Claude.Open += () => { var to = waiting.Newest?.Window ?? 0; if (to == 0 || Native.GoTo(to)) Seen(); };
         bar.FrontChanged += front => { if (waiting.In(front)) Seen(); };
         attention.Tick += (_, _) => Attend();
         comeback.Tick += (_, _) => LookForApps();
