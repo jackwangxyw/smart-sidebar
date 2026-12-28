@@ -113,6 +113,8 @@ public sealed class ClaudeTests
     {
         Assert.Equal(new ClaudeEvent(true, @"C:\code\Smart Sidebar", 19672), ClaudeEvent.Parse("""{"event":"Stop","cwd":"C:\\code\\Smart Sidebar","pid":19672,"session":"x"}"""));
         Assert.Equal(new ClaudeEvent(false, @"C:\code\Isotone", 0), ClaudeEvent.Parse("""{"event":"Notification","cwd":"C:\\code\\Isotone"}"""));
+        var moved = ClaudeEvent.Parse("""{"event":"Stop","cwd":"C:\\code\\ui","pid":27,"editor":"c:\\code\\firmware"}""")!;
+        Assert.Equal((@"c:\code\firmware", "Finished in ui"), (moved.Editor, moved.Text)); // it runs in another folder's window
         Assert.Equal("Finished in Smart Sidebar", new ClaudeEvent(true, @"C:\code\Smart Sidebar\", 0).Text);
         Assert.Equal("Needs you in Isotone", new ClaudeEvent(false, @"C:/code/Isotone", 0).Text);
         Assert.Equal("Finished", new ClaudeEvent(true, "", 0).Text);

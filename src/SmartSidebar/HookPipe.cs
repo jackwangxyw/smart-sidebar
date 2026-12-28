@@ -16,14 +16,15 @@ static class HookPipe
     /// <param name="input">What Claude Code tells its hooks.</param>
     /// <param name="project">The folder the session started in. The one in the input can be deep inside it.</param>
     /// <param name="claude">Claude Code's process id.</param>
-    public static void Send(string name, string input, string? project, string? claude)
+    /// <param name="editor">The folder that's open in the editor it runs in.</param>
+    public static void Send(string name, string input, string? project, string? claude, string? editor = null)
     {
         try
         {
             if (JsonNode.Parse(input) is not JsonObject hook || hook["hook_event_name"] == null) return;
             using var pipe = new NamedPipeClientStream(".", name, PipeDirection.Out, PipeOptions.None, TokenImpersonationLevel.Anonymous);
             pipe.Connect(100);
-            var message = new JsonObject { ["event"] = hook["hook_event_name"]!.DeepClone(), ["cwd"] = project ?? hook["cwd"]?.DeepClone(), ["pid"] = int.TryParse(claude, out int id) ? id : 0 };
+            var message = new JsonObject { ["event"] = hook["hook_event_name"]!.DeepClone(), ["cwd"] = project ?? hook["cwd"]?.DeepClone(), ["pid"] = int.TryParse(claude, out int id) ? id : 0, ["editor"] = editor };
             pipe.Write(Encoding.UTF8.GetBytes(message.ToJsonString()));
         }
         catch (Exception e) when (e is JsonException or TimeoutException or IOException or UnauthorizedAccessException) { } // no sidebar is running, or it's quitting right now

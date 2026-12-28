@@ -216,7 +216,7 @@ sealed class App : Application
 
     async void Hear(ClaudeEvent e)
     {
-        nint window = await Task.Run(() => ClaudeWindow.Of(e.Process, e.Folder));
+        nint window = await Task.Run(() => ClaudeWindow.Of(e.Process, e.Editor ?? e.Folder));
         waiting.Add(window, e);
         ShowLimits();
         Tell(e);

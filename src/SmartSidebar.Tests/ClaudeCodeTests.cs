@@ -98,6 +98,20 @@ public sealed class ClaudeCodeTests
         await listening;
     }
 
+    [Fact]
+    public async Task The_hook_also_says_what_the_editor_has_open()
+    {
+        string name = "SmartSidebarTest" + Guid.NewGuid();
+        using var stop = new CancellationTokenSource();
+        var heard = new List<ClaudeEvent>();
+        var listening = HookPipe.Listen(name, heard.Add, stop.Token);
+        await Task.Run(() => HookPipe.Send(name, """{"hook_event_name":"Stop"}""", @"C:\ui", "7", @"c:\firmware"));
+        for (int i = 0; i < 100 && heard.Count < 1; i++) await Task.Delay(20);
+        Assert.Equal([new(true, @"C:\ui", 7, @"c:\firmware")], heard);
+        stop.Cancel();
+        await listening;
+    }
+
     [Theory, InlineData(""), InlineData("["), InlineData("null"), InlineData("""{"hook_event_name":"Stop"}""")]
     public void The_hook_never_fails(string input) => HookPipe.Send("SmartSidebarTest" + Guid.NewGuid(), input, null, "x"); // nobody listens
 }

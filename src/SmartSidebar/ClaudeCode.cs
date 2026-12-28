@@ -177,7 +177,31 @@ static class ClaudeCode
 
     // ---------- started by Claude Code ----------
 
-    public static void Hook() => HookPipe.Send(HookPipe.Name, Input(), Environment.GetEnvironmentVariable("CLAUDE_PROJECT_DIR"), Environment.GetEnvironmentVariable("CLAUDE_PID"));
+    public static void Hook() => HookPipe.Send(HookPipe.Name, Input(), Environment.GetEnvironmentVariable("CLAUDE_PROJECT_DIR"),
+        Terminal(Folder, Environment.GetEnvironmentVariable("CLAUDE_JOB_DIR"), Native.Runs)?.ToString() ?? Environment.GetEnvironmentVariable("CLAUDE_PID"),
+        Editor(Folder, Environment.GetEnvironmentVariable("CLAUDE_CODE_SSE_PORT")));
+
+    /// <summary>A background session (/background) runs under Claude Code's own service, so none of its parents has a window. The Claude Code it was sent from keeps showing it, and remembers that.</summary>
+    /// <param name="job">The background session's own folder, called like its id. Null if it isn't one.</param>
+    /// <returns>The process id of the one that shows it. Null if there is none.</returns>
+    public static int? Terminal(string folder, string? job, Func<int, bool> runs)
+    {
+        string sessions = Path.Combine(folder, "sessions");
+        if (string.IsNullOrEmpty(job) || !Directory.Exists(sessions)) return null;
+        string id = Path.GetFileName(Path.TrimEndingDirectorySeparator(job));
+        return (from file in Directory.EnumerateFiles(sessions, "*.json")
+                let session = LimitsFile.Parse(Read(file))
+                where Text(session["parkedJobId"]) == id
+                let process = (int?)Number(session["pid"])
+                where process is { } p && runs(p)
+                orderby Number(session["updatedAt"]) descending
+                select process).FirstOrDefault();
+    }
+
+    /// <summary>All windows of an editor are one program. Its extension tells every terminal a port, and leaves a file for it with what that window has open.</summary>
+    /// <returns>That folder. Null outside an editor, or with more than one, because then its title has another name.</returns>
+    public static string? Editor(string folder, string? port) =>
+        int.TryParse(port, out int number) && LimitsFile.Parse(Read(Path.Combine(folder, "ide", number + ".lock")))["workspaceFolders"] is JsonArray { Count: 1 } open ? Text(open[0]) : null;
 
     /// <summary>Runs the status line from before with the same input, it writes straight to this one's output. Meanwhile saves the limits.</summary>
     public static int StatusLine()
